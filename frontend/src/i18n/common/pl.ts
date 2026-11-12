@@ -345,7 +345,7 @@ export const I18nPl: I18n = {
         required: 'Wymagane',
         save: 'Zapisz',
         success1: 'Hasło zostało pomyślnie zaktualizowane.',
-        success2: 'Za {{ secs }} sekund nastąpi przekierowanie.',
+        success2: 'Za chwilę nastąpi przekierowanie.',
         success3: 'Jeśli przekierowanie nie nastąpi, kliknij tutaj:',
         successPasskey1: 'Twój nowy klucz dostępu został pomyślnie zarejestrowany.',
         successPasskey2: `Zaloguj się na swoje konto i jak najszybciej zarejestruj drugi,
