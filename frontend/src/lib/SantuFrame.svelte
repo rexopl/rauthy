@@ -11,8 +11,8 @@
     let showFrame = $derived(!page.url.pathname.includes('/admin'));
 </script>
 
-<div class="santu-shell">
 {#if showFrame}
+<div class="santu-shell">
     <header class="santu-top">
         <a class="santu-brand" href="https://id.santuos.com/" aria-label="SantuOS ID">
             <img src="/auth/v1/assets/santuos-robot.webp" alt="" width="36" height="44" />
@@ -35,13 +35,11 @@
                 : 'Developer version — not yet intended for everyday use.'}
         </strong>
     </aside>
-{/if}
 
 <div class="santu-content">
     {@render children()}
 </div>
 
-{#if showFrame}
     <footer class="santu-foot">
         <a href="https://id.santuos.com/about">{pl ? 'O projekcie' : 'About'}</a>
         <a href="https://id.santuos.com/privacy">{pl ? 'Polityka prywatności' : 'Privacy policy'}</a>
@@ -49,8 +47,10 @@
         <a href="https://id.santuos.com/safety">{pl ? 'Bezpieczeństwo' : 'Safety'}</a>
         <a href="https://id.santuos.com/kontakt">{pl ? 'Kontakt' : 'Contact'}</a>
     </footer>
-{/if}
 </div>
+{:else}
+    {@render children()}
+{/if}
 
 <style>
     .santu-shell {
