@@ -32,6 +32,7 @@
     import type { UserValuesConfig } from '$api/templates/UserValuesConfig';
     import InputDateTimeCombo from '$lib/form/InputDateTimeCombo.svelte';
     import TZSelect from '$lib/TZSelect.svelte';
+    import ClientLogo from '$lib/ClientLogo.svelte';
     import type { UserValuesRequest } from '$api/types/user';
     import type { AuthProviderTemplate } from '$api/templates/AuthProvider';
     import ButtonAuthProvider from '$lib/ButtonAuthProvider.svelte';
@@ -255,6 +256,7 @@
 <Main>
     <ContentCenter>
         <div class="container">
+            <ClientLogo clientId="rauthy" updated={undefined} />
             <div class="domainTxt">
                 <h1>{t.register.userReg}</h1>
                 {#if restrictedDomain}
