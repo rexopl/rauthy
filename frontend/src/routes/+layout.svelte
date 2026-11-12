@@ -4,6 +4,7 @@
     import { initI18n } from '$state/i18n.svelte';
 
     import '../css/global.css';
+    import SantuFrame from '$lib/SantuFrame.svelte';
 
     initLang();
     initI18n();
@@ -39,7 +40,9 @@
         </p>
     </div>
 {:else if cookiesEnabled}
-    {@render children()}
+    <SantuFrame>
+        {@render children()}
+    </SantuFrame>
 {:else}
     <div>
         <h1>Cookies disabled</h1>
