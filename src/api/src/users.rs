@@ -439,9 +439,10 @@ pub async fn post_users_register_handle(
                 format!("Domain for the open registration are restricted to '@{restriction}'"),
             ));
         }
-    } else if !reg.domain_blacklist.is_empty() {
+    }
+    if !reg.domain_blacklist.is_empty() {
         for blacklisted in &reg.domain_blacklist {
-            if payload.email.ends_with(blacklisted) {
+            if registration_domain_blocked(&payload.email, blacklisted) {
                 return Err(ErrorResponse::new(
                     ErrorResponseType::BadRequest,
                     "Domain is blacklisted",
@@ -517,6 +518,17 @@ pub async fn post_users_register_handle(
     Ok(HttpResponse::NoContent()
         .insert_header(HEADER_ALLOW_ALL_ORIGINS)
         .finish())
+}
+
+// Match DNS labels rather than an arbitrary email suffix. Public registration must
+// not bypass a reserved domain using different ASCII letter casing.
+fn registration_domain_blocked(email: &str, blocked: &str) -> bool {
+    let Some((_, domain)) = email.rsplit_once('@') else {
+        return false;
+    };
+    let domain = domain.to_ascii_lowercase();
+    let blocked = blocked.to_ascii_lowercase();
+    !blocked.is_empty() && (domain == blocked || domain.ends_with(&format!(".{blocked}")))
 }
 
 /// A `client_uri` can only serve as a prefix anchor for a `redirect_uri` if it carries a
@@ -2927,6 +2939,27 @@ pub async fn delete_user_by_id(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn registration_blacklist_matches_domains_and_subdomains_case_insensitively() {
+        use super::registration_domain_blocked as blocked;
+
+        assert!(blocked("child@kids.id.santuos.com", "kids.id.santuos.com"));
+        assert!(blocked("child@KIDS.ID.SANTUOS.COM", "kids.id.santuos.com"));
+        assert!(blocked(
+            "child@sub.Kids.Id.Santuos.Com",
+            "KIDS.ID.SANTUOS.COM"
+        ));
+        assert!(!blocked(
+            "child@notkids.id.santuos.com",
+            "kids.id.santuos.com"
+        ));
+        assert!(!blocked(
+            "child@kids.id.santuos.com.evil.test",
+            "kids.id.santuos.com"
+        ));
+        assert!(!blocked("child@example.com", ""));
+        assert!(!blocked("invalid", "kids.id.santuos.com"));
+    }
     use super::redirect_uri_matches_client;
 
     #[test]
