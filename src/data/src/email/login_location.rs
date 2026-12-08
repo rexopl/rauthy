@@ -119,3 +119,32 @@ pub async fn send_login_location(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn security_email_keeps_both_links_and_escapes_untrusted_data() {
+        let mail = EMailLoginLocationHtml {
+            lang: "pl",
+            email_sub_prefix: "SantuOS ID",
+            ip: "192.0.2.1",
+            user_agent: "<script>alert(1)</script>",
+            link_revoke: "https://id.example/revoke?x=1&y=2",
+            link_account: "https://id.example/account",
+            unknown_location: "Logowanie z nieznanej lokalizacji",
+            if_invalid: "Cofnij dostęp, jeśli to nie Ty.",
+            revoke_link: "Cofnij dostęp",
+            account_link: "Panel konta",
+            ..Default::default()
+        };
+        let html = mail.render().unwrap();
+        assert!(html.contains("SantuOS ID"));
+        assert!(html.contains("revoke?x=1"));
+        assert!(html.contains("y=2"));
+        assert!(html.contains("&amp;y=2") || html.contains("&#38;y=2"));
+        assert!(html.contains("id.example") && html.contains("account"));
+        assert!(!html.contains("<script>alert(1)</script>"));
+    }
+}
