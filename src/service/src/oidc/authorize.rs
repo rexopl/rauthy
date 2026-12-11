@@ -62,7 +62,14 @@ pub async fn post_authorize(
         let user_id = ResidentKeyToken::get_validated_user_id(&code, &session, &browser_id).await?;
         (User::find(user_id).await, true)
     } else if let Some(email) = req_data.email.clone() {
-        (User::find_by_email(email).await, false)
+        // SantuOS (#1301): `<alias>@kids...` logins are resolved by the family service. Anything that
+        // is not a resolvable alias falls through to the normal e-mail lookup, so the old technical
+        // login keeps working and an unknown alias behaves like an unknown user.
+        if let Some(user_id) = crate::santu_alias::resolve_user_id(&email).await {
+            (User::find(user_id).await, false)
+        } else {
+            (User::find_by_email(email).await, false)
+        }
     } else {
         return Err(ErrorResponse::new(
             ErrorResponseType::BadRequest,
