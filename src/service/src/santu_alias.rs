@@ -6,7 +6,6 @@
 //! `SANTU_ALIAS_RESOLVER_URL` and a key (`SANTU_ALIAS_RESOLVER_KEY` or `..._KEY_FILE`) are set, and
 //! every failure (timeout, bad status, unknown alias) behaves exactly like an unknown user, so the
 //! normal login delay and anti-enumeration paths apply.
-use rauthy_common::HTTP_CLIENT;
 use std::sync::OnceLock;
 use std::time::Duration;
 use tracing::warn;
@@ -21,6 +20,22 @@ struct Resolver {
 }
 
 static RESOLVER: OnceLock<Option<Resolver>> = OnceLock::new();
+// Own client: the global one is HTTPS-only, while the resolver is plain HTTP on the private network.
+static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+
+fn client() -> Option<&'static reqwest::Client> {
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(RESOLVE_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+                .build()
+                .map_err(|err| warn!("alias resolver client cannot be built: {err}"))
+                .ok()
+        })
+        .as_ref()
+}
 
 fn resolver() -> Option<&'static Resolver> {
     RESOLVER
@@ -65,11 +80,10 @@ pub fn alias_from_login(login: &str, domain: &str) -> Option<String> {
 pub async fn resolve_user_id(login: &str) -> Option<String> {
     let resolver = resolver()?;
     let alias = alias_from_login(login, &resolver.domain)?;
-    let client = HTTP_CLIENT.get()?;
+    let client = client()?;
     let response = client
         .post(&resolver.url)
         .header("X-Internal-Key", &resolver.key)
-        .timeout(RESOLVE_TIMEOUT)
         .json(&serde_json::json!({ "alias": alias }))
         .send()
         .await;
