@@ -68,6 +68,7 @@
     .santu-content :global(input:focus-visible) { outline:2px solid var(--santu-ring); outline-offset:2px; }
     .santu-content :global(button.l1), .santu-content :global(button.l2), .santu-content :global(button.l3), .santu-content :global(button.l1d), .santu-content :global(button.l2d), .santu-content :global(button.l3d) { min-height:44px; padding:8px 14px; border-radius:var(--santu-r-s); font-size:15px; font-weight:500; }
     .santu-content :global(button.l1:not(:disabled)) { color:#fff; background:var(--santu-main); border-color:var(--santu-main); }
+    .santu-content :global(button.l1:disabled) { color:var(--santu-mut); background:var(--santu-line); border-color:transparent; }
     .santu-content :global(button.l2:not(:disabled)) { color:var(--santu-link); background:var(--santu-white); border-color:var(--santu-line); }
     .santu-content :global(.theme-switch.absolute) { display:none; }
     .santu-header { padding:14px 14px 0; }

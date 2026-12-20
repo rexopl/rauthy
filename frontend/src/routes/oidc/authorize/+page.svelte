@@ -809,7 +809,7 @@
                             <div class="btn flex-col">
                                 <Button
                                     level={2}
-                                    ariaLabel={t.authorize.login}
+                                    ariaLabel="Passkey"
                                     onclick={onPasskeyDiscover}
                                     {isLoading}
                                 >
