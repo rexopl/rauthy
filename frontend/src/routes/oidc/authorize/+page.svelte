@@ -18,6 +18,7 @@
         TPL_ATPROTO_ID,
     } from '$utils/constants.js';
     import IconHome from '$icons/IconHome.svelte';
+    import IconLogout from '$icons/IconLogout.svelte';
     import Main from '$lib5/Main.svelte';
     import ContentCenter from '$lib5/ContentCenter.svelte';
     import { useI18n } from '$state/i18n.svelte';
@@ -726,7 +727,7 @@
                                         isDisabled={email.length === 0}
                                         {isLoading}
                                     >
-                                        {t.authorize.login}
+                                        <span class="login-action"><span aria-hidden="true"><IconLogout width="1.1rem" /></span>{t.authorize.login}</span>
                                     </Button>
                                 </div>
                                 {#if isAtproto}
@@ -855,6 +856,9 @@
         background-color: hsla(var(--bg) / 0.85);
         z-index: 99;
     }
+
+    .login-action { display:inline-flex; align-items:center; gap:8px; }
+    .login-action > span { display:inline-flex; }
 
     .btn {
         margin: 0.8rem 0 0.5rem 0;

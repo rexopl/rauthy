@@ -66,7 +66,7 @@
     .santu-content { flex:1; position:relative; }
     .santu-content :global(input:not([type=checkbox]):not([type=radio])) { min-height:44px; padding:10px 12px; color:var(--santu-ink); background:var(--santu-white); border:1px solid var(--santu-line); border-radius:var(--santu-r-s); }
     .santu-content :global(input:focus-visible) { outline:2px solid var(--santu-ring); outline-offset:2px; }
-    .santu-content :global(button.l1), .santu-content :global(button.l2) { min-height:44px; border-radius:var(--santu-r-s); font-weight:600; }
+    .santu-content :global(button.l1), .santu-content :global(button.l2), .santu-content :global(button.l3), .santu-content :global(button.l1d), .santu-content :global(button.l2d), .santu-content :global(button.l3d) { min-height:44px; padding:8px 14px; border-radius:var(--santu-r-s); font-size:15px; font-weight:500; }
     .santu-content :global(button.l1:not(:disabled)) { color:#fff; background:var(--santu-main); border-color:var(--santu-main); }
     .santu-content :global(button.l2:not(:disabled)) { color:var(--santu-link); background:var(--santu-white); border-color:var(--santu-line); }
     .santu-content :global(.theme-switch.absolute) { display:none; }
