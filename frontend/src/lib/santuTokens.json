@@ -1,0 +1,84 @@
+{
+  "source_sha256": "cf70f007dc9ed224c5811d966176e77be05d6835c48d69949c874aa76e3ffd53",
+  "font": "Host Grotesk",
+  "hand_font": "Caveat",
+  "light": {
+    "bg": "#f3f4f6",
+    "ink": "#12151f",
+    "mut": "#5b6172",
+    "line": "#d5d9e2",
+    "white": "#fff",
+    "main": "#2a62e8",
+    "link": "#2457d3",
+    "pop": "#ffc145",
+    "soft": "#c9efff",
+    "soft-ink": "#12151f",
+    "note": "#c2371f",
+    "panel": "#12151f",
+    "panel2": "#1d2230",
+    "ring": "#2a62e8"
+  },
+  "dark": {
+    "bg": "#0c0f17",
+    "ink": "#f1f3f8",
+    "mut": "#a9b0c2",
+    "line": "#2c3344",
+    "white": "#222939",
+    "main": "#2a62e8",
+    "link": "#9dbaff",
+    "pop": "#ffc145",
+    "soft": "#123f57",
+    "soft-ink": "#fff",
+    "note": "#ff9b82",
+    "panel": "#1a1f2d",
+    "panel2": "#262d3f",
+    "ring": "#9dbaff"
+  },
+  "radii": {
+    "r-xs": "6px",
+    "r-s": "9px",
+    "r-m": "12px",
+    "r-l": "14px",
+    "r-xl": "18px",
+    "r-2xl": "24px",
+    "r-3xl": "32px",
+    "r-block": "clamp(28px,4vw,64px)",
+    "r-pill": "99px"
+  },
+  "shadows": [
+    "0 0 0 14px var(--bg)",
+    "0 2px 12px #12151f33"
+  ],
+  "navigation": [
+    {
+      "id": "index",
+      "pl": "Start",
+      "en": "Home",
+      "url": "https://santuos.com/"
+    },
+    {
+      "id": "alpha",
+      "pl": "System",
+      "en": "System",
+      "url": "https://santuos.com/alpha.html"
+    },
+    {
+      "id": "search",
+      "pl": "Wyszukiwarka",
+      "en": "Search",
+      "url": "https://search.santuos.com/"
+    },
+    {
+      "id": "app",
+      "pl": "Komunikator",
+      "en": "Messenger",
+      "url": "https://santuos.com/app.html"
+    },
+    {
+      "id": "family",
+      "pl": "Rodzina",
+      "en": "Family",
+      "url": "https://id.santuos.com/family"
+    }
+  ]
+}
