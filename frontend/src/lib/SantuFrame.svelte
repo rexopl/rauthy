@@ -64,6 +64,11 @@
 <style>
     .santu-shell { display:flex; flex-direction:column; width:100%; min-height:100dvh; }
     .santu-content { flex:1; position:relative; }
+    .santu-content :global(input:not([type=checkbox]):not([type=radio])) { min-height:44px; padding:10px 12px; color:var(--santu-ink); background:var(--santu-white); border:1px solid var(--santu-line); border-radius:var(--santu-r-s); }
+    .santu-content :global(input:focus-visible) { outline:2px solid var(--santu-ring); outline-offset:2px; }
+    .santu-content :global(button.l1), .santu-content :global(button.l2) { min-height:44px; border-radius:var(--santu-r-s); font-weight:600; }
+    .santu-content :global(button.l1:not(:disabled)) { color:#fff; background:var(--santu-main); border-color:var(--santu-main); }
+    .santu-content :global(button.l2:not(:disabled)) { color:var(--santu-link); background:var(--santu-white); border-color:var(--santu-line); }
     .santu-content :global(.theme-switch.absolute) { display:none; }
     .santu-header { padding:14px 14px 0; }
     .santu-nav { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; max-width:880px; min-height:58px; margin:auto; padding:6px 6px 6px 20px; border:1px solid #ffffff2b; border-radius:14px; background:#12151f; color:#fff; }

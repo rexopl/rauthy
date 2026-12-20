@@ -4,6 +4,7 @@
     import { initI18n } from '$state/i18n.svelte';
 
     import '../css/global.css';
+    import '../css/santu-brand.css';
     import SantuFrame from '$lib/SantuFrame.svelte';
 
     initLang();

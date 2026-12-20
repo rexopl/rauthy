@@ -55,7 +55,7 @@
     import type { OtpAdditionalData } from '$mfa/otp/types';
     import IconKey from '$icons/IconKey.svelte';
 
-    const inputWidth = '18rem';
+    const inputWidth = '100%';
 
     let t = useI18n();
 
@@ -862,20 +862,22 @@
     }
 
     .outer {
-        width: 100dvw;
-        height: 100dvh;
-        background: hsla(var(--bg-high) / 0.25);
+        width: 100%;
+        min-height: min(620px, 72dvh);
+        padding: 32px 16px;
+        background: var(--santu-bg, hsl(var(--bg)));
     }
 
     .container {
         display: flex;
         flex-direction: column;
         justify-content: center;
-        max-width: 21rem;
-        padding: 20px;
-        border-radius: var(--border-radius);
-        border: 1px solid hsl(var(--bg-high));
-        background: hsl(var(--bg));
+        width: min(100%, 27rem);
+        padding: 32px;
+        border-radius: var(--santu-r-xl, var(--border-radius));
+        border: 1px solid var(--santu-line, hsl(var(--bg-high)));
+        background: var(--santu-white, hsl(var(--bg)));
+        box-shadow: 0 2px 12px #12151f33;
     }
 
     .emailMinHeight {
@@ -918,7 +920,7 @@
         padding: 0 0.5rem;
         font-size: 0.8rem;
         color: hsla(var(--text) / 0.6);
-        background: hsl(var(--bg));
+        background: var(--santu-white, hsl(var(--bg)));
     }
 
     .name {
@@ -931,7 +933,7 @@
 
     .separator {
         height: 1px;
-        background: hsla(var(--bg-high) / 0.8);
+        background: var(--santu-line, hsl(var(--bg-high)));
     }
 
     .providers {
