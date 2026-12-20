@@ -95,4 +95,5 @@
     .santu-nav a:focus-visible, .santu-menu summary:focus-visible { outline:3px solid #ffc145; outline-offset:3px; }
     @media (max-width:780px) { .santu-nav { grid-template-columns:1fr auto; padding-left:14px; } .santu-nav-left { display:none; } }
     @media (max-width:400px) { .santu-download { padding:10px; font-size:12px; } .santu-nav-right { gap:2px; } }
+    @media (max-width:360px) { .santu-logo { font-size:20px; } .santu-menu summary { padding:10px; } }
 </style>
