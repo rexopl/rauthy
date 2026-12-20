@@ -40,7 +40,7 @@
     }
 </script>
 
-<div class="container" class:absolute>
+<div class="container theme-switch" class:absolute>
     <div aria-live="polite" style:display="none">
         {t.common.activeTheme}: {activeTheme}
     </div>

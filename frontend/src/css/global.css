@@ -1,3 +1,19 @@
+/* Locally served Host Grotesk, SIL OFL 1.1; see assets/HostGrotesk-OFL.txt. */
+@font-face {
+    font-family: 'Santu Host';
+    src: url('/auth/v1/assets/HostGrotesk-latin-ext.woff2') format('woff2');
+    font-weight: 300 800;
+    font-display: swap;
+    unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0;
+}
+@font-face {
+    font-family: 'Santu Host';
+    src: url('/auth/v1/assets/HostGrotesk-latin.woff2') format('woff2');
+    font-weight: 300 800;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+2000-206F, U+2190-2193, U+2212;
+}
+
 /* CSS Reset */
 *,
 *::before,
@@ -42,6 +58,7 @@ body {
     width: 100%;
     height: 100dvh;
     font-family:
+        'Santu Host',
         system-ui,
         -apple-system,
         BlinkMacSystemFont,
