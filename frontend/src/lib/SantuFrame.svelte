@@ -67,7 +67,8 @@
     .santu-content :global(input:not([type=checkbox]):not([type=radio])) { min-height:44px; padding:10px 12px; color:var(--santu-ink); background:var(--santu-white); border:1px solid var(--santu-line); border-radius:var(--santu-r-s); }
     .santu-content :global(input:focus-visible) { outline:2px solid var(--santu-ring); outline-offset:2px; }
     .santu-content :global(button.l1), .santu-content :global(button.l2), .santu-content :global(button.l3), .santu-content :global(button.l1d), .santu-content :global(button.l2d), .santu-content :global(button.l3d) { min-height:44px; padding:8px 14px; border-radius:var(--santu-r-s); font-size:15px; font-weight:500; }
-    .santu-content :global(button.l1:not(:disabled)) { color:#fff; background:var(--santu-main); border-color:var(--santu-main); }
+    .santu-content :global(button.l1:not(:disabled)) { color:#12151f; background:#ffc145; border-color:#ffc145; }
+    .santu-content :global(button.l1:not(:disabled):hover) { background:#f2b233; border-color:#f2b233; }
     .santu-content :global(button.l1:disabled) { color:var(--santu-mut); background:var(--santu-line); border-color:transparent; }
     .santu-content :global(button.l2:not(:disabled)) { color:var(--santu-link); background:var(--santu-white); border-color:var(--santu-line); }
     .santu-content :global(.theme-switch.absolute) { display:none; }
@@ -87,7 +88,9 @@
     .santu-menu summary span { display:block; width:20px; height:2px; margin:4px 0; background:#fff; }
     .santu-menu-links { position:absolute; z-index:20; right:0; top:100%; min-width:190px; padding:10px; border:1px solid #ffffff2b; border-radius:14px; background:#12151f; }
     .santu-menu-links a { display:block; padding:8px 10px; white-space:nowrap; }
-    .santu-notice { margin:16px auto 0; width:min(880px, calc(100% - 28px)); padding:12px 16px; border:1px solid hsl(var(--action) / .5); border-radius:12px; background:hsl(var(--action) / .1); color:hsl(var(--text-high)); font-size:14px; }
+    .santu-notice { margin:16px auto 0; width:min(880px, calc(100% - 28px)); padding:12px 16px; border:1px solid #e8c474; border-radius:12px; background:#fff3d6; color:#6b4a00; font-size:14px; }
+    :global(.theme-dark) .santu-notice { border-color:#5a4a1f; background:#2a2414; color:#f2cc78; }
+    @media (prefers-color-scheme:dark) { :global(body:not(.theme-light)) .santu-notice { border-color:#5a4a1f; background:#2a2414; color:#f2cc78; } }
     .santu-foot { padding:24px max(16px, calc((100% - 880px)/2)); border-top:1px solid hsl(var(--bg-high)); }
     .santu-foot nav { display:flex; flex-wrap:wrap; gap:10px 20px; }
     .santu-foot a { color:hsl(var(--text)); font-size:14px; text-decoration:none; }
