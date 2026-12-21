@@ -81,6 +81,7 @@
     :global(body.theme-dark) .santu-content :global(.tab[data-selected='true']) { background:#f1f3f8; color:#12151f; }
     .santu-content :global(.wide) { background:var(--santu-white); border:1px solid var(--santu-line); border-radius:var(--santu-r-2xl) !important; margin:20px auto; max-width:1100px; }
     .santu-content :global(form.avatar) { width:112px !important; height:112px !important; margin:8px auto 18px !important; border-radius:var(--santu-r-2xl) !important; background:var(--santu-soft) !important; color:var(--santu-soft-ink) !important; }
+    .santu-content :global(main > div > .container:not(.theme-switch)) { background:var(--santu-white) !important; border:1px solid var(--santu-line); border-radius:var(--santu-r-2xl) !important; box-shadow:none !important; padding:22px; margin-top:28px; min-width:min(400px, calc(100% - 28px)); }
     .santu-content :global(form.avatar label) { width:112px !important; height:112px !important; }
     .santu-content :global(form.avatar label svg) { width:112px !important; height:112px !important; padding:34px; box-sizing:border-box; opacity:0 !important; transition:opacity .15s; }
     .santu-content :global(form.avatar:hover label svg), .santu-content :global(form.avatar:focus-within label svg) { opacity:.6 !important; }
