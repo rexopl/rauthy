@@ -81,6 +81,7 @@
     .santu-nav-right { justify-content:flex-end; gap:8px; }
     .santu-logo { white-space:nowrap; font-size:23px; font-weight:600; letter-spacing:-.05em; }
     .santu-logo span { font-size:14px; letter-spacing:0; color:#ffc145; }
+    .santu-nav a.santu-download, .santu-nav a.santu-download:visited, .santu-nav a.santu-download:hover { color:#12151f; }
     .santu-download, .santu-nav .santu-download:visited { padding:10px 16px; border-radius:9px; background:#ffc145; color:#12151f; font-size:14px; font-weight:600; white-space:nowrap; }
     .santu-menu { position:relative; }
     .santu-menu summary { list-style:none; cursor:pointer; padding:14px; border-radius:9px; }
