@@ -1,0 +1,455 @@
+/*
+SantuOS ID forms, after the approved mockup. Field widths: m = 200px, l = 320px, never the full
+width of the window (only l on small phones). This styles the unchanged Rauthy components inside of
+<SantuPage>. It is an ID on purpose: the scoped component styles use up to four classes.
+*/
+#santu-page {
+    --santu-m: 200px;
+    --santu-l: 320px;
+    --btn-text: #12151f;
+    width: min(1000px, 100% - 48px);
+    margin: 0 auto;
+    padding: 56px 0 90px;
+    font-size: 17px;
+    line-height: 1.5;
+    letter-spacing: -0.012em;
+    color: var(--santu-ink);
+}
+#santu-page.withSteps {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 0 72px;
+    align-items: start;
+}
+#santu-page .font-label {
+    font-family: inherit;
+}
+
+/* column */
+#santu-page .santu-col,
+#santu-page form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    justify-items: start;
+}
+#santu-page .santu-col {
+    max-width: 600px;
+}
+#santu-page .santu-col > * {
+    max-width: 100%;
+}
+#santu-page .santu-col > form {
+    width: 100%;
+}
+#santu-page .santu-col > h1 {
+    margin: 0;
+    font-size: 56px;
+    font-weight: 400;
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+    color: inherit;
+    text-wrap: balance;
+}
+#santu-page p {
+    margin: 0;
+    max-width: 520px;
+    text-wrap: pretty;
+}
+#santu-page .santu-lead {
+    margin-top: -8px;
+    font-size: 19px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+#santu-page .santu-lead b {
+    font-weight: 500;
+}
+#santu-page .santu-hint {
+    max-width: 440px;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--santu-mut);
+}
+#santu-page .santu-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    width: 100%;
+}
+#santu-page .santu-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 26px;
+}
+#santu-page .santu-quiet {
+    margin-top: -16px;
+}
+
+/* fields */
+#santu-page form .container {
+    margin: 0;
+}
+#santu-page .label {
+    margin: 0;
+    padding: 0;
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--santu-ink);
+}
+#santu-page label {
+    font-size: 17px;
+    font-weight: 500;
+}
+#santu-page label[data-required='true']::after {
+    content: none;
+}
+#santu-page form input {
+    height: 52px;
+    margin: 6px 0 0;
+    padding: 0 14px;
+    font-size: 17px;
+    letter-spacing: inherit;
+    color: var(--santu-ink);
+    background: var(--santu-white);
+    border: 1px solid var(--santu-mut);
+    border-radius: var(--santu-r-m);
+}
+/* the name is above the field, so the placeholder would only repeat it */
+#santu-page .label + input::placeholder,
+#santu-page .input-row input::placeholder {
+    color: transparent;
+}
+#santu-page form input.invalid {
+    border: 2px solid var(--santu-note);
+}
+#santu-page .input-row input {
+    padding-right: 48px !important;
+}
+#santu-page .input-row:has(.clip) input {
+    padding-right: 88px !important;
+}
+#santu-page .input-row .btn {
+    top: 6px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 52px;
+    margin: 0;
+}
+#santu-page .input-row .btn.clip {
+    right: 44px;
+}
+#santu-page .input-row .btn button {
+    height: 40px;
+}
+#santu-page .input-row .btn svg {
+    color: var(--santu-mut);
+}
+/* selects, like the time zone */
+#santu-page .opts {
+    margin: 6px 0 0;
+}
+#santu-page .btn[data-border='true'] {
+    align-items: center;
+    justify-content: space-between;
+    min-width: var(--santu-m);
+    min-height: 52px;
+    padding: 0 14px;
+    font-size: 17px;
+    color: var(--santu-ink);
+    background: var(--santu-white);
+    border: 1px solid var(--santu-mut);
+    border-radius: var(--santu-r-m);
+}
+#santu-page button.invisible {
+    height: auto;
+}
+#santu-page .popover :focus-visible {
+    outline-offset: -3px;
+}
+#santu-page .btnText {
+    margin: 0;
+}
+#santu-page .policyContainer,
+#santu-page .policyContainer b,
+#santu-page .policyContainer ul,
+#santu-page .policyContainer li {
+    margin: 0;
+    font-size: 15px;
+}
+#santu-page .policyContainer b {
+    font-weight: 500;
+}
+#santu-page .error,
+#santu-page .santu-err {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 8px;
+    max-width: 440px;
+    margin: 6px 0 0;
+    padding: 0;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--santu-note);
+}
+#santu-page .santu-err {
+    margin: -16px 0 0;
+}
+#santu-page h1 + .santu-err {
+    margin-top: 0;
+}
+#santu-page .error::before,
+#santu-page .santu-err::before {
+    content: '!';
+    content: '!' / '';
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 50%;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--santu-bg);
+    background: var(--santu-note);
+}
+
+/* buttons and links */
+#santu-page button.l1,
+#santu-page button.l2,
+#santu-page a.santu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    height: auto;
+    min-height: 52px;
+    padding: 8px 26px;
+    border: 0;
+    border-radius: var(--santu-r-m);
+    font-size: 17px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    box-shadow: none;
+}
+#santu-page button.l1,
+#santu-page a.santu-btn {
+    color: #12151f;
+    background: var(--santu-pop);
+}
+#santu-page dialog button.l1:disabled {
+    color: var(--santu-mut);
+    background: var(--santu-line);
+}
+#santu-page button.l2 {
+    color: var(--santu-ink);
+    background: none;
+    box-shadow: inset 0 0 0 1.5px var(--santu-ink);
+}
+#santu-page button.l3,
+#santu-page button.l2d,
+#santu-page a.santu-link {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 0;
+    border: 0;
+    font-size: 17px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-align: left;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+    color: var(--santu-ink);
+    background: none;
+    box-shadow: none;
+}
+#santu-page p a {
+    color: var(--santu-link);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+}
+#santu-page :focus-visible {
+    outline: 3px solid var(--santu-ring);
+    outline-offset: 3px;
+}
+#santu-page summary {
+    display: inline-block;
+    min-height: 44px;
+    padding: 10px 0;
+    font-size: 15px;
+    color: var(--santu-mut);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+}
+
+/* dialogs: terms, one-time code, missing data, passkey prompt */
+#santu-page dialog {
+    border: 1px solid var(--santu-line);
+    border-radius: var(--santu-r-2xl);
+    color: var(--santu-ink);
+    background: var(--santu-bg);
+}
+#santu-page dialog > div {
+    padding: 28px;
+    box-shadow: none;
+}
+#santu-page dialog h1,
+#santu-page dialog h2 {
+    margin: 0 0 16px;
+    font-size: 26px;
+    font-weight: 400;
+    line-height: 1.1;
+    letter-spacing: -0.04em;
+    color: inherit;
+}
+#santu-page dialog p + button {
+    margin-top: 20px;
+}
+#santu-page dialog .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+#santu-page dialog .content {
+    align-items: start;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    color: inherit;
+    background: none;
+}
+#santu-page .wrapperOuter {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+}
+#santu-page .wrapperInner .content {
+    margin: 0 20px;
+    padding: 24px 28px;
+    border: 0;
+    border-radius: var(--santu-r-2xl);
+    color: var(--santu-ink);
+    background: var(--santu-bg);
+}
+
+/* step 1 of 3, only for new accounts */
+#santu-page .santu-steps {
+    padding-top: 10px;
+}
+#santu-page .santu-steps h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.012em;
+    color: var(--santu-mut);
+}
+#santu-page .santu-steps ol {
+    display: grid;
+    gap: 24px;
+    margin-top: 20px;
+    list-style: none;
+}
+#santu-page .santu-steps li {
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    gap: 12px;
+    margin: 0;
+    line-height: 1.3;
+    color: var(--santu-mut);
+}
+#santu-page .santu-steps li i {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin-top: -3px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--santu-mut);
+    font-size: 14px;
+    font-style: normal;
+    font-weight: 500;
+}
+#santu-page .santu-steps li.now {
+    font-weight: 500;
+    color: var(--santu-ink);
+}
+#santu-page .santu-steps li.now i {
+    color: var(--santu-bg);
+    background: var(--santu-ink);
+    box-shadow: none;
+}
+#santu-page .santu-bar {
+    display: none;
+}
+
+@media (max-width: 860px) {
+    #santu-page.withSteps {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 26px;
+    }
+    #santu-page .santu-steps {
+        order: -1;
+        padding: 0;
+    }
+    #santu-page .santu-steps h2,
+    #santu-page .santu-steps ol {
+        display: none;
+    }
+    #santu-page .santu-bar {
+        display: block;
+    }
+    #santu-page .santu-bar p {
+        display: flex;
+        justify-content: space-between;
+        max-width: none;
+        font-size: 15px;
+        color: var(--santu-mut);
+    }
+    #santu-page .santu-bar b {
+        font-weight: 500;
+        color: var(--santu-ink);
+    }
+    #santu-page .santu-bar div {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 6px;
+        margin-top: 10px;
+    }
+    #santu-page .santu-bar i {
+        height: 6px;
+        border-radius: var(--santu-r-pill);
+        background: var(--santu-line);
+    }
+    #santu-page .santu-bar i:first-child {
+        background: var(--santu-ink);
+    }
+}
+@media (max-width: 600px) {
+    #santu-page {
+        width: calc(100% - 40px);
+        padding: 30px 0 50px;
+    }
+    #santu-page .santu-col > h1 {
+        font-size: 42px;
+    }
+    #santu-page .santu-lead {
+        font-size: 18px;
+    }
+}
+@media (max-width: 480px) {
+    #santu-page {
+        --santu-l: 100%;
+    }
+}

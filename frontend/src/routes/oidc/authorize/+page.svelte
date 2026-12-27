@@ -3,12 +3,10 @@
     import Button from '$lib5/button/Button.svelte';
     import WebauthnRequest from '$lib5/WebauthnRequest.svelte';
     import Input from '$lib5/form/Input.svelte';
-    import LangSelector from '$lib5/LangSelector.svelte';
     import {
         IS_DEV,
         TPL_AUTH_PROVIDERS,
         TPL_CLIENT_FAVICON_UPDATED,
-        TPL_CLIENT_LOGO_UPDATED,
         TPL_CLIENT_NAME,
         TPL_CLIENT_URL,
         TPL_CSRF_TOKEN,
@@ -17,14 +15,11 @@
         TPL_PASSKEY_REG_TYPE,
         TPL_ATPROTO_ID,
     } from '$utils/constants.js';
-    import IconHome from '$icons/IconHome.svelte';
-    import IconLogout from '$icons/IconLogout.svelte';
-    import Main from '$lib5/Main.svelte';
-    import ContentCenter from '$lib5/ContentCenter.svelte';
+    import SantuPage from '$lib5/SantuPage.svelte';
+    import { useSantu } from '$lib5/santuText';
     import { useI18n } from '$state/i18n.svelte';
     import Template from '$lib5/Template.svelte';
     import { useParam } from '$state/param.svelte';
-    import ThemeSwitch from '$lib5/ThemeSwitch.svelte';
     import type { AuthProviderTemplate } from '$api/templates/AuthProvider.ts';
     import InputPassword from '$lib5/form/InputPassword.svelte';
     import type { WebauthnAdditionalData } from '$mfa/webauthn/types.ts';
@@ -42,7 +37,6 @@
     import ButtonAuthProvider from '$lib5/ButtonAuthProvider.svelte';
     import { onMount } from 'svelte';
     import type { SessionInfoResponse } from '$api/types/session.ts';
-    import ClientLogo from '$lib5/ClientLogo.svelte';
     import type { ProviderLoginRequest } from '$api/types/auth_provider.ts';
     import { fetchSolvePow } from '$utils/pow';
     import { PATTERN_ATPROTO_ID } from '$utils/patterns';
@@ -54,11 +48,11 @@
     import OtpRequest from '$lib5/OtpRequest.svelte';
     import type { MfaPurpose } from '$api/types/mfa';
     import type { OtpAdditionalData } from '$mfa/otp/types';
-    import IconKey from '$icons/IconKey.svelte';
 
-    const inputWidth = '100%';
+    const inputWidth = 'var(--santu-l)';
 
     let t = useI18n();
+    let s = useSantu();
 
     let authorizeUrl = $derived(IS_DEV ? '/auth/v1/dev/authorize' : '/auth/v1/oidc/authorize');
 
@@ -66,7 +60,6 @@
     let clientName = $state('');
     // we can't use undefined to avoid a JSON error in the Template component
     let clientFaviconUpdated = $state(-1);
-    let clientLogoUpdated = $state(-1);
     let clientUri = $state('');
     let clientUriNormalized = $state('');
     let redirectUri = useParam('redirect_uri').get();
@@ -75,6 +68,7 @@
     let scopes = useParam('scope').get()?.split(' ') || [];
     let fwda = useParam('fwda').get() === 'true' || undefined;
 
+    let refLogin: undefined | HTMLInputElement = $state();
     let refPassword: undefined | HTMLInputElement = $state();
 
     let stateParam = useParam('state').get();
@@ -98,7 +92,6 @@
     let needsPassword = $state(false);
     let clientMfaForce = $state(false);
     let showReset = $state(false);
-    let showResetRequest = $state(false);
     let emailSuccess = $state(false);
     let tooManyRequests = $state(false);
     let emailAfterSubmit = $state('');
@@ -106,7 +99,6 @@
     // `webauthn.passkey_reg_type`: without Resident Keys, the Passkey button can never find one
     let passkeyRegType = $state('default resident_key');
     let isPasskeyDiscoverable = $derived(passkeyRegType.split(' ').includes('resident_key'));
-    let hasLoginAlternatives = $derived(isPasskeyDiscoverable || providers.length > 0);
     // the error of a failed Passkey button login, to show a hint with it
     let passkeyDiscoverErr = $state('');
 
@@ -155,16 +147,6 @@
         return () => {
             favicon.href = defaultHref;
         };
-    });
-
-    $effect(() => {
-        if (emailSuccess) {
-            setTimeout(() => {
-                emailSuccess = false;
-                showReset = false;
-                showResetRequest = false;
-            }, 3000);
-        }
     });
 
     $effect(() => {
@@ -234,6 +216,22 @@
         err = '';
         showReset = true;
         password = '';
+    }
+
+    function handleHideReset() {
+        err = '';
+        emailSuccess = false;
+        showReset = false;
+    }
+
+    // The button always looks active, so an empty field must explain itself instead.
+    function isLoginEmpty(): boolean {
+        if (refLogin && !refLogin.value) {
+            refLogin.reportValidity();
+            refLogin.focus();
+            return true;
+        }
+        return false;
     }
 
     async function onRefresh() {
@@ -328,7 +326,8 @@
             payload.resource = resource;
         }
 
-        if (needsPassword && email !== existingMfaUser) {
+        // a Passkey login via Resident Key never needs the password, even if the input is visible
+        if (needsPassword && !residentKeyToken && email !== existingMfaUser) {
             if (!password) {
                 err = t.authorize.passwordRequired;
                 isLoading = false;
@@ -413,7 +412,7 @@
             }
         } else if (res.status === 406) {
             // 406 -> client forces MFA while the user has none
-            err = t.authorize.clientForceMfa;
+            err = s.needsMfa;
             clientMfaForce = true;
         } else if (res.status === 429) {
             // 429 -> too many failed logins
@@ -443,8 +442,7 @@
             needsPassword = true;
             emailAfterSubmit = email;
         } else {
-            err = t.authorize.invalidCredentials;
-            showResetRequest = true;
+            err = s.badLogin;
         }
     }
 
@@ -556,6 +554,7 @@
     }
 
     async function requestReset() {
+        err = '';
         isLoading = true;
         let pow = (await fetchSolvePow()) || '';
 
@@ -583,7 +582,7 @@
 </script>
 
 <svelte:head>
-    <title>Login: {clientName || clientId}</title>
+    <title>{s?.signIn || 'Login'} • SantuOS ID</title>
 </svelte:head>
 
 <Template id={TPL_AUTH_PROVIDERS} bind:value={providers} />
@@ -591,262 +590,206 @@
 <Template id={TPL_CLIENT_NAME} bind:value={clientName} />
 <Template id={TPL_CLIENT_URL} bind:value={clientUri} />
 <Template id={TPL_CLIENT_FAVICON_UPDATED} {clientId} bind:value={clientFaviconUpdated} />
-<Template id={TPL_CLIENT_LOGO_UPDATED} bind:value={clientLogoUpdated} />
 <Template id={TPL_CSRF_TOKEN} bind:value={csrfToken} />
 <Template id={TPL_LOGIN_ACTION} bind:value={loginAction} />
 <Template id={TPL_IS_REG_OPEN} bind:value={isRegOpen} />
 <Template id={TPL_PASSKEY_REG_TYPE} bind:value={passkeyRegType} />
 
-<Main>
-    {#if isAutoRefreshing}
-        <div class="loadingGlobal">
-            <Loading global />
+{#snippet error()}
+    {#if err}
+        <div class="santu-err" role="alert">
+            <div>
+                {err}
+                {#if err === passkeyDiscoverErr}
+                    <br />{s.passkeyMissing}
+                {/if}
+            </div>
         </div>
     {/if}
-    <div class="outer">
-        <ContentCenter>
-            <div class="container">
-                <div class="head">
-                    {#if clientId}
-                        <ClientLogo
-                            {clientId}
-                            updated={clientLogoUpdated > -1 ? clientLogoUpdated : undefined}
-                        />
-                    {/if}
-                    {#if clientUriNormalized}
-                        <a class="home" href={clientUriNormalized} aria-label="Client Home Page">
-                            <IconHome color="hsla(var(--text) / .9)" />
+{/snippet}
+
+{#if isAutoRefreshing}
+    <div class="loadingGlobal">
+        <Loading global />
+    </div>
+{/if}
+
+<SantuPage title={emailSuccess ? s.mailTitle : showReset ? s.resetTitle : s.signIn}>
+    {#if mfaPurpose}
+        <!--
+        TODO we could pass in an optional loginCodeExp and make sure
+        it fits inside the exp returned inside the WebauthnRequest later on
+        to output proper logs in case of misconfiguration.
+        Another approach would be to check this in the backend and emit warning logs.
+        -->
+        {#if mfaKind == 'webauthn'}
+            <WebauthnRequest purpose={mfaPurpose} onSuccess={onMfaSuccess} onError={onMfaError} />
+        {:else if mfaKind == 'otp' && activeOtps}
+            <OtpRequest
+                {activeOtps}
+                purpose={mfaPurpose}
+                onSuccess={onMfaSuccess}
+                onError={onMfaError}
+            />
+        {/if}
+    {/if}
+
+    {#if emailSuccess}
+        <p class="santu-lead" role="status">{s.resetSent} <b>{email}</b></p>
+        <p class="santu-hint">{s.spam}</p>
+        <Button level={2} onclick={handleHideReset}>{s.toSignIn}</Button>
+    {:else}
+        {#if showReset}
+            <p class="santu-lead">{s.resetLead}</p>
+        {:else if clientId !== 'rauthy' && clientName}
+            <!-- the mockup only covers SantuOS ID itself, but other apps must stay recognizable -->
+            <p class="santu-lead">
+                {s.client}
+                {#if clientUriNormalized}
+                    <a href={clientUriNormalized}>{clientName}</a>
+                {:else}
+                    <b>{clientName}</b>
+                {/if}
+            </p>
+        {/if}
+
+        {#if clientMfaForce}
+            {@render error()}
+            <Button onclick={() => (window.location.href = '/auth/v1/account')}>
+                {s.toAccount}
+            </Button>
+        {:else}
+            <Form action={authorizeUrl} onSubmit={showReset ? requestReset : onSubmit}>
+                {#if isAtproto}
+                    <Input
+                        bind:ref={refLogin}
+                        name="handle"
+                        bind:value={atprotoHandle}
+                        label="Handle / DID"
+                        placeholder="Handle / DID"
+                        pattern={PATTERN_ATPROTO_ID}
+                        disabled={tooManyRequests}
+                        width={inputWidth}
+                        required
+                    />
+                {:else}
+                    <Input
+                        bind:ref={refLogin}
+                        typ="email"
+                        name="email"
+                        bind:value={email}
+                        autocomplete="email"
+                        label={s.email}
+                        placeholder={s.email}
+                        errMsg={s.emailInvalid}
+                        disabled={tooManyRequests || clientMfaForce || isLoading}
+                        onInput={onEmailInput}
+                        width={inputWidth}
+                        required
+                    />
+                {/if}
+
+                {#if showPasswordInput}
+                    <InputPassword
+                        bind:ref={refPassword}
+                        name="password"
+                        bind:value={password}
+                        autocomplete="current-password"
+                        label={s.password}
+                        placeholder={s.password}
+                        maxLength={256}
+                        disabled={tooManyRequests || clientMfaForce || isLoading}
+                        width={inputWidth}
+                        required
+                    />
+                {:else}
+                    <!-- This only exists to help password managers to trigger an auto-fill  -->
+                    <input type="password" hidden aria-hidden="true" style:display="none" />
+                {/if}
+
+                {@render error()}
+
+                {#if !tooManyRequests}
+                    <div class="santu-actions">
+                        {#if showReset && !isAtproto}
+                            <Button type="submit" {isLoading}>{s.sendLink}</Button>
+                            <Button level={3} onclick={handleHideReset}>{s.toSignIn}</Button>
+                        {:else}
+                            <Button
+                                type="submit"
+                                onclick={ev => {
+                                    if (isLoginEmpty()) {
+                                        ev.preventDefault();
+                                    } else {
+                                        onSubmit();
+                                    }
+                                }}
+                                {isLoading}
+                            >
+                                {s.signIn}
+                            </Button>
+                            {#if isAtproto}
+                                <Button level={3} onclick={toggleAtproto}>{s.cancel}</Button>
+                            {:else}
+                                <Button level={3} onclick={handleShowReset}>{s.forgot}</Button>
+                            {/if}
+                        {/if}
+                    </div>
+                {/if}
+            </Form>
+
+            {#if !showReset && !isAtproto}
+                <div class="santu-actions santu-quiet">
+                    {#if isRegOpen && !tooManyRequests}
+                        <a
+                            class="santu-link"
+                            href={clientUri
+                                ? `/auth/v1/users/register?redirect_uri=${clientUri}`
+                                : '/auth/v1/users/register'}
+                            target="_blank"
+                        >
+                            {s.signUp}
                         </a>
                     {/if}
-                </div>
-
-                <div class="name">
-                    <h2>{clientName || clientId}</h2>
-                </div>
-
-                {#if mfaPurpose}
-                    <!--
-                    TODO we could pass in an optional loginCodeExp and make sure
-                    it fits inside the exp returned inside the WebauthnRequest later on
-                    to output proper logs in case of misconfiguration.
-                    Another approach would be to check this in the backend and emit warning logs.
-                    -->
-                    {#if mfaKind == 'webauthn'}
-                        <WebauthnRequest
-                            purpose={mfaPurpose}
-                            onSuccess={onMfaSuccess}
-                            onError={onMfaError}
-                        />
-                    {:else if mfaKind == 'otp' && activeOtps}
-                        <OtpRequest
-                            {activeOtps}
-                            purpose={mfaPurpose}
-                            onSuccess={onMfaSuccess}
-                            onError={onMfaError}
-                        />
-                    {/if}
-                {/if}
-
-                {#if !clientMfaForce}
-                    <Form action={authorizeUrl} {onSubmit}>
-                        <div class:emailMinHeight={!showPasswordInput}>
-                            {#if isAtproto}
-                                <Input
-                                    name="handle"
-                                    bind:value={atprotoHandle}
-                                    label="Handle / DID"
-                                    placeholder="Handle / DID"
-                                    pattern={PATTERN_ATPROTO_ID}
-                                    disabled={tooManyRequests}
-                                    width={inputWidth}
-                                    required
-                                />
-                            {:else}
-                                <Input
-                                    typ="email"
-                                    name="email"
-                                    bind:value={email}
-                                    autocomplete="email"
-                                    label={t.common.email}
-                                    placeholder={t.common.email}
-                                    errMsg={t.authorize.validEmail}
-                                    disabled={tooManyRequests || clientMfaForce || isLoading}
-                                    onInput={onEmailInput}
-                                    width={inputWidth}
-                                    required
-                                />
-                            {/if}
-                        </div>
-
-                        {#if showPasswordInput}
-                            <InputPassword
-                                bind:ref={refPassword}
-                                name="password"
-                                bind:value={password}
-                                autocomplete="current-password"
-                                label={t.common.password}
-                                placeholder={t.common.password}
-                                maxLength={256}
-                                disabled={tooManyRequests || clientMfaForce || isLoading}
-                                width={inputWidth}
-                                required
-                            />
-
-                            {#if showResetRequest && !tooManyRequests}
-                                <div class="forgotten">
-                                    <Button
-                                        ariaLabel={t.authorize.passwordForgotten}
-                                        invisible
-                                        onclick={handleShowReset}
-                                    >
-                                        {t.authorize.passwordForgotten}
-                                    </Button>
-                                </div>
-                            {/if}
-                        {:else}
-                            <!-- This only exists to help password managers to trigger an auto-fill  -->
-                            <input type="password" hidden aria-hidden="true" style:display="none" />
-                        {/if}
-
-                        {#if !tooManyRequests && !clientMfaForce}
-                            {#if showReset && !isAtproto}
-                                <div class="btn flex-col">
-                                    <Button
-                                        ariaLabel={t.authorize.passwordRequest}
-                                        onclick={requestReset}
-                                    >
-                                        {t.authorize.passwordRequest}
-                                    </Button>
-                                </div>
-                            {:else}
-                                <div class="btn flex-col">
-                                    <Button
-                                        type="submit"
-                                        ariaLabel={t.authorize.login}
-                                        onclick={() => onSubmit()}
-                                        isDisabled={email.length === 0}
-                                        {isLoading}
-                                    >
-                                        <span class="login-action"><span aria-hidden="true"><IconLogout width="1.1rem" /></span>{t.authorize.login}</span>
-                                    </Button>
-                                </div>
-                                {#if isAtproto}
-                                    <div class="btn flex-col">
-                                        <Button
-                                            ariaLabel={t.common.cancel}
-                                            level={2}
-                                            onclick={toggleAtproto}
-                                        >
-                                            {t.common.cancel}
-                                        </Button>
-                                    </div>
-                                {/if}
-                            {/if}
-                        {/if}
-                    </Form>
-
-                    {#if isRegOpen && !showResetRequest && !tooManyRequests && !isAtproto}
-                        {#if clientUri}
-                            <a
-                                class="reg"
-                                href="/auth/v1/users/register?redirect_uri={clientUri}"
-                                target="_blank"
-                            >
-                                {t.authorize.signUp}
-                            </a>
-                        {:else}
-                            <a class="reg" href="/auth/v1/users/register" target="_blank">
-                                {t.authorize.signUp}
-                            </a>
-                        {/if}
-                    {/if}
-                {/if}
-
-                {#if err}
-                    <div class="errMsg">
-                        {err}
-                    </div>
-                    {#if err === passkeyDiscoverErr}
-                        <div class="errMsg">
-                            {t.authorize.passkeyNotDiscovered}
-                        </div>
-                    {/if}
-                {/if}
-
-                {#if emailSuccess}
-                    <div class="success">
-                        {t.authorize.emailSentMsg}
-                    </div>
-                {/if}
-
-                {#if clientMfaForce}
-                    <div class="btn flex-col">
-                        <Button
-                            ariaLabel="Account"
-                            onclick={() => (window.location.href = '/auth/v1/account')}
-                        >
-                            Account
+                    {#if isPasskeyDiscoverable}
+                        <Button level={3} onclick={onPasskeyDiscover} isDisabled={isLoading}>
+                            {s.passkey}
                         </Button>
-                    </div>
-                {/if}
+                    {/if}
+                </div>
 
-                {#if tos}
-                    <TosAccept {tos} {tosAcceptCode} onToSAccept={handleAuthRes} {onToSCancel} />
-                {/if}
-
-                {#if !showReset && !clientMfaForce && !isAtproto && hasLoginAlternatives}
-                    <div class="providers flex-col gap-05">
-                        <div class="providersSeparator">
-                            <div class="separator"></div>
-                            <div class="loginWith">
-                                <div>
-                                    {t.authorize.orLoginWith}
-                                </div>
-                            </div>
-                        </div>
-
-                        {#if isPasskeyDiscoverable}
-                            <div class="btn flex-col">
-                                <Button
-                                    level={2}
-                                    ariaLabel="Passkey"
-                                    onclick={onPasskeyDiscover}
+                {#if providers.length > 0}
+                    <div class="santu-field">
+                        <p class="santu-hint">{s.or}</p>
+                        <div class="santu-actions">
+                            {#each providers as provider (provider.id)}
+                                <ButtonAuthProvider
+                                    ariaLabel={`Login: ${provider.name}`}
+                                    {provider}
+                                    onclick={isProviderAtProto(provider.id)
+                                        ? toggleAtproto
+                                        : providerLogin}
                                     {isLoading}
-                                >
-                                    <div class="flex gap-05">
-                                        <IconKey width="1.2rem" />
-                                        Passkey
-                                    </div>
-                                </Button>
-                            </div>
-                        {/if}
-
-                        {#each providers as provider (provider.id)}
-                            <ButtonAuthProvider
-                                ariaLabel={`Login: ${provider.name}`}
-                                {provider}
-                                onclick={isProviderAtProto(provider.id)
-                                    ? toggleAtproto
-                                    : providerLogin}
-                                {isLoading}
-                            />
-                        {/each}
+                                />
+                            {/each}
+                        </div>
                     </div>
                 {/if}
+            {/if}
+        {/if}
+    {/if}
 
-                <Modal bind:showModal={showModalUpdate} strict>
-                    <p>{t.authorize.needsUserUpdate}</p>
-                    <Button onclick={() => window.location.replace('/auth/v1/account')}>
-                        {t.authorize.navigateToAccount}
-                    </Button>
-                </Modal>
-            </div>
+    {#if tos}
+        <TosAccept {tos} {tosAcceptCode} onToSAccept={handleAuthRes} {onToSCancel} />
+    {/if}
 
-            <ThemeSwitch absolute />
-            <LangSelector absolute borderless />
-        </ContentCenter>
-    </div>
-</Main>
+    <Modal bind:showModal={showModalUpdate} strict>
+        <p>{t.authorize.needsUserUpdate}</p>
+        <Button onclick={() => window.location.replace('/auth/v1/account')}>
+            {t.authorize.navigateToAccount}
+        </Button>
+    </Modal>
+</SantuPage>
 
 <style>
     .loadingGlobal {
@@ -855,102 +798,5 @@
         position: absolute;
         background-color: hsla(var(--bg) / 0.85);
         z-index: 99;
-    }
-
-    .login-action { display:inline-flex; align-items:center; gap:8px; }
-    .login-action > span { display:inline-flex; }
-
-    .btn {
-        margin: 0.8rem 0 0.5rem 0;
-        display: flex;
-    }
-
-    .outer {
-        width: 100%;
-        min-height: min(620px, 72dvh);
-        padding: 32px 16px;
-        background: var(--santu-bg, hsl(var(--bg)));
-    }
-
-    .container {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        width: min(100%, 27rem);
-        padding: 32px;
-        border-radius: var(--santu-r-xl, var(--border-radius));
-        border: 1px solid var(--santu-line, hsl(var(--bg-high)));
-        background: var(--santu-white, hsl(var(--bg)));
-        box-shadow: 0 2px 12px #12151f33;
-    }
-
-    .emailMinHeight {
-        min-height: 4.8rem;
-    }
-
-    .errMsg {
-        margin: 0.5rem 0;
-        max-width: 18rem;
-        text-wrap: wrap;
-        color: hsl(var(--error));
-    }
-
-    .flex-col {
-        display: flex;
-        flex-direction: column;
-    }
-
-    .forgotten {
-        margin: 0 0 0.5rem 0.5rem;
-    }
-
-    .head {
-        display: flex;
-        justify-content: space-between;
-    }
-
-    .home {
-        margin-right: 5px;
-        cursor: pointer;
-    }
-
-    .loginWith {
-        display: flex;
-        justify-content: center;
-        margin-top: -0.9rem;
-    }
-
-    .loginWith > div {
-        padding: 0 0.5rem;
-        font-size: 0.8rem;
-        color: hsla(var(--text) / 0.6);
-        background: var(--santu-white, hsl(var(--bg)));
-    }
-
-    .name {
-        margin: 0 0.5rem;
-    }
-
-    .providersSeparator {
-        margin: 1rem 0 -0.5rem 0;
-    }
-
-    .separator {
-        height: 1px;
-        background: var(--santu-line, hsl(var(--bg-high)));
-    }
-
-    .providers {
-        margin-top: 0.66rem;
-    }
-
-    .reg {
-        margin-top: 0.5rem;
-        color: var(--text);
-    }
-
-    .success {
-        margin: 0 5px;
-        color: hsl(var(--action));
     }
 </style>

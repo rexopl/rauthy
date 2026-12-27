@@ -203,7 +203,7 @@ for (const scenario of [
                 },
             );
         }
-        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await page.getByRole('button', { name: 'Save and sign in', exact: true }).click();
         const startReq = 'POST /auth/v1/users/reset-user/webauthn/auth/start';
         const finishReq = 'POST /auth/v1/users/webauthn_finish';
         const putReq = 'PUT /auth/v1/users/reset-user/reset';
@@ -228,24 +228,24 @@ for (const scenario of [
                 requests,
                 scenario === 'start-rejected' ? [startReq] : [startReq, finishReq],
             );
-            await page.getByRole('button', { name: 'Save', exact: true }).click();
-            await page.getByRole('link', { name: 'Account', exact: true }).waitFor();
+            await page.getByRole('button', { name: 'Save and sign in', exact: true }).click();
+            await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
             assert.deepEqual(requests.slice(-3), [startReq, finishReq, putReq]);
             return;
         }
         if (scenario === 'put-rejected') {
             await page.getByText('Reset rejected', { exact: true }).first().waitFor();
             assert.ok(
-                (await page.getByRole('link', { name: 'Account', exact: true }).count()) === 0,
+                (await page.getByRole('link', { name: 'Sign in', exact: true }).count()) === 0,
             );
             assert.deepEqual(requests, [startReq, finishReq, putReq]);
             // A rejected update consumes the MFA proof: retry needs a fresh ceremony.
-            await page.getByRole('button', { name: 'Save', exact: true }).click();
-            await page.getByRole('link', { name: 'Account', exact: true }).waitFor();
+            await page.getByRole('button', { name: 'Save and sign in', exact: true }).click();
+            await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
             assert.deepEqual(requests.slice(-3), [startReq, finishReq, putReq]);
             return;
         }
-        await page.getByRole('link', { name: 'Account', exact: true }).waitFor();
+        await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
         const expected = tpl.needs_mfa ? [startReq, finishReq, putReq] : [putReq];
         assert.deepEqual(requests, expected);
     });

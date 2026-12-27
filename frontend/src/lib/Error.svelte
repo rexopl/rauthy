@@ -1,43 +1,60 @@
 <script lang="ts">
-    import LangSelector from '$lib5/LangSelector.svelte';
-    import Main from '$lib5/Main.svelte';
-    import ContentCenter from '$lib5/ContentCenter.svelte';
-    import { useI18n } from '$state/i18n.svelte.js';
+    import Button from '$lib5/button/Button.svelte';
+    import SantuPage from '$lib5/SantuPage.svelte';
+    import { useSantu } from '$lib5/santuText';
     import Template from '$lib5/Template.svelte';
     import { TPL_ERROR_TEXT, TPL_STATUS_CODE } from '$utils/constants';
-    import ThemeSwitch from '$lib5/ThemeSwitch.svelte';
-    import Expandable from '$lib5/Expandable.svelte';
+    import { page } from '$app/state';
+    import { useParam } from '$state/param.svelte';
 
-    let t = useI18n();
+    let s = useSantu();
+    let requestType = useParam('type');
 
     let statusCode = $state('');
     let errorText = $state('');
-    let errorDetails = $state('');
+
+    let isServerError = $derived(statusCode.startsWith('5'));
+    // The error is served under the URL of the link from the E-Mail.
+    let link: undefined | 'password' | 'email' = $derived.by(() => {
+        if (!statusCode || isServerError) {
+            return undefined;
+        }
+        if (/\/users\/[^/]+\/reset\//.test(page.url.pathname)) {
+            return 'password';
+        }
+        if (/\/users\/[^/]+\/email_confirm\//.test(page.url.pathname)) {
+            return 'email';
+        }
+    });
+    let isNewUser = $derived(requestType.get()?.startsWith('new_user') || false);
 </script>
+
+<svelte:head>
+    <title>{s?.errorTitle || 'Error'} • SantuOS ID</title>
+</svelte:head>
 
 <Template id={TPL_STATUS_CODE} bind:value={statusCode} />
 <Template id={TPL_ERROR_TEXT} bind:value={errorText} />
 
-<Main>
-    <ContentCenter>
-        <div class="flex-col">
-            <h1>{statusCode}</h1>
-            <br />
-            <p>{errorText}</p>
+<SantuPage title={link ? s.linkTitle : s.errorTitle} steps={link === 'password' && isNewUser}>
+    {#if link === 'password'}
+        <p class="santu-lead">{s.linkLead}</p>
+        <a class="santu-btn" href="/auth/v1/users/password_reset">{s.linkButton}</a>
+    {:else if link === 'email'}
+        <p class="santu-lead">{s.linkEmailLead}</p>
+        <a class="santu-btn" href="/auth/v1/account">{s.toAccount}</a>
+    {:else if isServerError}
+        <p class="santu-lead">{s.errorServer}</p>
+        <Button onclick={() => window.location.reload()}>{s.retry}</Button>
+    {:else}
+        <p class="santu-lead">{s.errorLead}</p>
+        <a class="santu-btn" href="/auth/v1/account">{s.signIn}</a>
+    {/if}
 
-            {#if errorDetails}
-                <Expandable>
-                    {#snippet summary()}
-                        {t.error.details}
-                    {/snippet}
-                    {#snippet details()}
-                        {errorDetails}
-                    {/snippet}
-                </Expandable>
-            {/if}
-
-            <ThemeSwitch absolute />
-            <LangSelector absolute />
-        </div>
-    </ContentCenter>
-</Main>
+    {#if errorText}
+        <details>
+            <summary>{s.details}</summary>
+            <p class="santu-hint">{statusCode}<br />{errorText}</p>
+        </details>
+    {/if}
+</SantuPage>

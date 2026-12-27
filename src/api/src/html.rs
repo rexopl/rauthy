@@ -22,7 +22,11 @@ pub async fn get_static_assets(
 
     let mime = mime_guess::from_path(&path);
     let (p, encoding) =
-        if path.ends_with(".png") || path.ends_with(".webp") || path.ends_with(".jpg") {
+        if path.ends_with(".png")
+            || path.ends_with(".webp")
+            || path.ends_with(".jpg")
+            || path.ends_with(".woff2")
+        {
             (Cow::Borrowed(path.as_str()), "none")
         } else if accept_encoding.contains(&"br".parse().unwrap()) {
             (Cow::Owned(format!("{path}.br")), "br")

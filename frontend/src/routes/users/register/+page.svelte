@@ -9,13 +9,11 @@
         TPL_USER_VALUES_CONFIG,
     } from '$utils/constants';
     import Input from '$lib5/form/Input.svelte';
-    import LangSelector from '$lib5/LangSelector.svelte';
-    import Main from '$lib5/Main.svelte';
-    import ContentCenter from '$lib5/ContentCenter.svelte';
+    import SantuPage from '$lib5/SantuPage.svelte';
+    import { useSantu } from '$lib5/santuText';
     import { useI18n } from '$state/i18n.svelte';
     import Template from '$lib5/Template.svelte';
     import { useParam } from '$state/param.svelte';
-    import ThemeSwitch from '$lib5/ThemeSwitch.svelte';
     import Form from '$lib5/form/Form.svelte';
     import {
         PATTERN_ALNUM,
@@ -31,20 +29,23 @@
     import TosAccept from '$lib/TosAccept.svelte';
     import type { UserValuesConfig } from '$api/templates/UserValuesConfig';
     import InputDateTimeCombo from '$lib/form/InputDateTimeCombo.svelte';
-    import TZSelect from '$lib/TZSelect.svelte';
-    import ClientLogo from '$lib/ClientLogo.svelte';
     import type { UserValuesRequest } from '$api/types/user';
     import type { AuthProviderTemplate } from '$api/templates/AuthProvider';
     import ButtonAuthProvider from '$lib/ButtonAuthProvider.svelte';
     import { generateNonce, generatePKCE } from '$utils/pkce';
     import type { ProviderLoginRequest } from '$api/types/auth_provider';
     import { execProviderLogin } from '$utils/login';
-    import { genKey, saveCsrfToken } from '$utils/helpers';
+    import { fetchTimezones, genKey, saveCsrfToken } from '$utils/helpers';
     import type { SessionInfoResponse } from '$api/types/session';
 
+    const widthM = 'var(--santu-m)';
+    const widthL = 'var(--santu-l)';
+
     let t = useI18n();
+    let s = useSantu();
 
     let refEmail: undefined | HTMLInputElement = $state();
+    let refName: undefined | HTMLInputElement = $state();
 
     let restrictedDomain = $state('');
     let config: undefined | UserValuesConfig = $state();
@@ -54,6 +55,7 @@
     let isLoading = $state(false);
     let err = $state('');
     let success = $state(false);
+    let isAddressChange = $state(false);
 
     let tos: undefined | ToSLatestResponse = $state();
     let noTosExists = $state(false);
@@ -63,59 +65,63 @@
         email: '',
         pow: '',
     });
-    let valuesActive = $state(1);
 
     let action = $derived(IS_DEV ? '/auth/v1/dev/register' : '/auth/v1/users/register');
 
+    // Apps like the Chat show their own steps and pass their own `redirect_uri`.
+    let isFromApp = $derived.by(() => {
+        let uri = redirectUri.get();
+        if (!uri) {
+            return false;
+        }
+        try {
+            let origin = new URL(uri, window.location.origin).origin;
+            return origin !== window.location.origin && origin !== 'https://id.santuos.com';
+        } catch {
+            return true;
+        }
+    });
+
     $effect(() => {
-        refEmail?.focus();
+        // wait for the config, because a skipped field would show up as invalid right away
+        if (config && (config.given_name !== 'required' || refName)) {
+            (isAddressChange ? refEmail : (refName ?? refEmail))?.focus();
+        }
     });
 
     $effect(() => {
         if (config) {
-            let active = 1;
-
             if (config.preferred_username.preferred_username === 'required') {
                 values.preferred_username = '';
-                active += 1;
             }
             if (config.given_name === 'required') {
                 values.given_name = '';
-                active += 1;
             }
             if (config.family_name === 'required') {
                 values.family_name = '';
-                active += 1;
             }
 
             let uv: UserValuesRequest = {};
             if (config.birthdate === 'required') {
                 uv.birthdate = '';
-                active += 1;
             }
             if (config.tz !== 'hidden') {
                 uv.tz = 'UTC';
-                active += 1;
             }
             if (config.street === 'required') {
                 uv.street = '';
-                active += 1;
             }
             if (config.zip === 'required') {
                 uv.zip = '';
-                active += 1;
             }
             if (config.city === 'required') {
                 uv.city = '';
-                active += 1;
             }
             if (config.country === 'required') {
                 uv.country = '';
-                active += 1;
             }
             if (config.phone === 'required') {
                 uv.phone = '';
-                active += 1;
             }
 
             for (let v of Object.keys(uv)) {
@@ -124,10 +130,26 @@
                     break;
                 }
             }
-
-            valuesActive = active;
         }
     });
+
+    // The time zone is not asked for here, it can be changed in the account.
+    async function browserTimezone(): Promise<string> {
+        try {
+            let tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            if (tz && (await fetchTimezones()).includes(tz)) {
+                return tz;
+            }
+        } catch (error) {
+            console.error(error);
+        }
+        return 'UTC';
+    }
+
+    function onChangeAddress() {
+        isAddressChange = true;
+        success = false;
+    }
 
     async function createSession() {
         let res = await fetchPost<SessionInfoResponse>('/auth/v1/oidc/session');
@@ -218,6 +240,9 @@
 
         values.pow = (await fetchSolvePow()) || '';
         values.redirect_uri = redirectUri.get();
+        if (values.user_values?.tz) {
+            values.user_values.tz = await browserTimezone();
+        }
 
         const res = await fetchPost(action, values);
         if (res.error) {
@@ -234,11 +259,6 @@
         } else {
             err = '';
             success = true;
-            if (redirectUri) {
-                setTimeout(() => {
-                    window.location.replace(values.redirect_uri || '/auth/v1/account');
-                }, 3000);
-            }
         }
 
         isLoading = false;
@@ -246,175 +266,180 @@
 </script>
 
 <svelte:head>
-    <title>{t?.register.register || 'Register'}</title>
+    <title>{s?.registerTitle || 'Register'} • SantuOS ID</title>
 </svelte:head>
 
 <Template id={TPL_RESTRICTED_EMAIL_DOMAIN} bind:value={restrictedDomain} />
 <Template id={TPL_USER_VALUES_CONFIG} bind:value={config} />
 <Template id={TPL_AUTH_PROVIDERS} bind:value={providers} />
 
-<Main>
-    <ContentCenter>
-        <div class="container">
-            <ClientLogo clientId="rauthy" updated={undefined} />
-            <div class="domainTxt">
-                <h1>{t.register.userReg}</h1>
-                {#if restrictedDomain}
-                    {t.register.domainRestricted}<br />
-                    {t.register.domainAllowed} <code>@{restrictedDomain}</code>
-                {/if}
-            </div>
+<SantuPage title={success ? s.mailTitle : s.registerTitle} steps={!isFromApp}>
+    {#if success}
+        <p class="santu-lead" role="status">{s.registerSent} <b>{values.email}</b>.</p>
+        <p class="santu-hint">{s.spam}</p>
+        <div class="santu-actions">
+            {#if isFromApp && values.redirect_uri}
+                <!-- the server has accepted this address with the registration -->
+                <a class="santu-btn" href={values.redirect_uri}>{s.backToApp}</a>
+            {/if}
+            <Button level={isFromApp ? 3 : 2} onclick={onChangeAddress}>{s.changeAddress}</Button>
+        </div>
+    {:else}
+        {#if restrictedDomain}
+            <p>
+                {t.register.domainRestricted}. {t.register.domainAllowed}
+                <b>@{restrictedDomain}</b>
+            </p>
+        {/if}
 
-            <Form {action} {onSubmit}>
-                <div class={valuesActive > 5 ? 'valuesMany' : ''}>
+        <Form {action} {onSubmit}>
+            {#if values.given_name !== undefined}
+                <div class="santu-field">
                     <Input
-                        bind:ref={refEmail}
-                        typ="email"
-                        name="email"
-                        autocomplete="email"
-                        label={t.common.email}
-                        placeholder={t.common.email}
-                        bind:value={values.email}
+                        bind:ref={refName}
+                        name="given_name"
+                        autocomplete="given-name"
+                        label={s.firstName}
+                        placeholder={s.firstName}
+                        errMsg={s.firstNameInvalid}
+                        width={widthM}
+                        bind:value={values.given_name}
+                        pattern={PATTERN_USER_NAME}
                         required
                     />
-                    {#if values.preferred_username !== undefined}
-                        <Input
-                            name="preferred_username"
-                            autocomplete="off"
-                            label={t.account.preferredUsername.preferredUsername}
-                            placeholder={t.account.preferredUsername.preferredUsername}
-                            bind:value={values.preferred_username}
-                            required
-                            isError={usernameExists}
-                            errMsg={usernameExists
-                                ? t.account.preferredUsername.notAvailable
-                                : config?.preferred_username.pattern_hint}
-                            pattern={config?.preferred_username.pattern_html}
-                            onInput={() => (usernameExists = false)}
-                        />
-                    {/if}
-                    {#if values.given_name !== undefined}
-                        <Input
-                            name="given_name"
-                            autocomplete="given-name"
-                            label={t.account.givenName}
-                            placeholder={t.account.givenName}
-                            bind:value={values.given_name}
-                            pattern={PATTERN_USER_NAME}
-                            required
-                        />
-                    {/if}
-                    {#if values.family_name !== undefined}
-                        <Input
-                            name="family_name"
-                            autocomplete="family-name"
-                            label={t.account.familyName}
-                            placeholder={t.account.familyName}
-                            bind:value={values.family_name}
-                            pattern={PATTERN_USER_NAME}
-                            required
-                        />
-                    {/if}
-                    {#if values.user_values?.birthdate !== undefined}
-                        <InputDateTimeCombo
-                            name="birthdate"
-                            label={t.account.birthdate}
-                            bind:value={values.user_values.birthdate}
-                            required
-                            withDelete
-                        />
-                    {/if}
-                    {#if values.user_values?.tz !== undefined && values.user_values?.tz != null}
-                        <TZSelect bind:value={values.user_values.tz} />
-                    {/if}
-
-                    {#if values.user_values?.street !== undefined}
-                        <Input
-                            name="street"
-                            autocomplete="street-address"
-                            label={t.account.street}
-                            placeholder={t.account.street}
-                            bind:value={values.user_values.street}
-                            required
-                            maxLength={48}
-                            pattern={PATTERN_STREET}
-                        />
-                    {/if}
-                    {#if values.user_values?.zip !== undefined}
-                        <Input
-                            name="zip"
-                            autocomplete="postal-code"
-                            label={t.account.zip}
-                            placeholder={t.account.zip}
-                            bind:value={values.user_values.zip}
-                            required
-                            maxLength={24}
-                            pattern={PATTERN_ALNUM}
-                        />
-                    {/if}
-                    {#if values.user_values?.city !== undefined}
-                        <Input
-                            name="city"
-                            autocomplete="address-level2"
-                            label={t.account.city}
-                            placeholder={t.account.city}
-                            bind:value={values.user_values.city}
-                            required
-                            maxLength={48}
-                            pattern={PATTERN_CITY}
-                        />
-                    {/if}
-                    {#if values.user_values?.country !== undefined}
-                        <Input
-                            name="country"
-                            autocomplete="country"
-                            label={t.account.country}
-                            placeholder={t.account.country}
-                            bind:value={values.user_values.country}
-                            required
-                            maxLength={48}
-                            pattern={PATTERN_CITY}
-                        />
-                    {/if}
-                    {#if values.user_values?.phone !== undefined}
-                        <Input
-                            name="phone"
-                            autocomplete="tel"
-                            label={t.account.phone}
-                            placeholder={t.account.phone}
-                            bind:value={values.user_values.phone}
-                            required
-                            maxLength={32}
-                            pattern={PATTERN_PHONE}
-                        />
-                    {/if}
+                    <p class="santu-hint">{s.firstNameHint}</p>
                 </div>
+            {/if}
+            {#if values.family_name !== undefined}
+                <Input
+                    name="family_name"
+                    autocomplete="family-name"
+                    label={t.account.familyName}
+                    placeholder={t.account.familyName}
+                    width={widthM}
+                    bind:value={values.family_name}
+                    pattern={PATTERN_USER_NAME}
+                    required
+                />
+            {/if}
+            {#if values.preferred_username !== undefined}
+                <Input
+                    name="preferred_username"
+                    autocomplete="off"
+                    label={t.account.preferredUsername.preferredUsername}
+                    placeholder={t.account.preferredUsername.preferredUsername}
+                    width={widthM}
+                    bind:value={values.preferred_username}
+                    required
+                    isError={usernameExists}
+                    errMsg={usernameExists
+                        ? t.account.preferredUsername.notAvailable
+                        : config?.preferred_username.pattern_hint}
+                    pattern={config?.preferred_username.pattern_html}
+                    onInput={() => (usernameExists = false)}
+                />
+            {/if}
+            <Input
+                bind:ref={refEmail}
+                typ="email"
+                name="email"
+                autocomplete="email"
+                label={s.email}
+                placeholder={s.email}
+                errMsg={s.emailInvalid}
+                width={widthL}
+                bind:value={values.email}
+                required
+            />
+            {#if values.user_values?.birthdate !== undefined}
+                <InputDateTimeCombo
+                    name="birthdate"
+                    label={t.account.birthdate}
+                    bind:value={values.user_values.birthdate}
+                    required
+                    withDelete
+                />
+            {/if}
+            {#if values.user_values?.street !== undefined}
+                <Input
+                    name="street"
+                    autocomplete="street-address"
+                    label={t.account.street}
+                    placeholder={t.account.street}
+                    width={widthL}
+                    bind:value={values.user_values.street}
+                    required
+                    maxLength={48}
+                    pattern={PATTERN_STREET}
+                />
+            {/if}
+            {#if values.user_values?.zip !== undefined}
+                <Input
+                    name="zip"
+                    autocomplete="postal-code"
+                    label={t.account.zip}
+                    placeholder={t.account.zip}
+                    width={widthM}
+                    bind:value={values.user_values.zip}
+                    required
+                    maxLength={24}
+                    pattern={PATTERN_ALNUM}
+                />
+            {/if}
+            {#if values.user_values?.city !== undefined}
+                <Input
+                    name="city"
+                    autocomplete="address-level2"
+                    label={t.account.city}
+                    placeholder={t.account.city}
+                    width={widthM}
+                    bind:value={values.user_values.city}
+                    required
+                    maxLength={48}
+                    pattern={PATTERN_CITY}
+                />
+            {/if}
+            {#if values.user_values?.country !== undefined}
+                <Input
+                    name="country"
+                    autocomplete="country"
+                    label={t.account.country}
+                    placeholder={t.account.country}
+                    width={widthM}
+                    bind:value={values.user_values.country}
+                    required
+                    maxLength={48}
+                    pattern={PATTERN_CITY}
+                />
+            {/if}
+            {#if values.user_values?.phone !== undefined}
+                <Input
+                    name="phone"
+                    autocomplete="tel"
+                    label={t.account.phone}
+                    placeholder={t.account.phone}
+                    width={widthM}
+                    bind:value={values.user_values.phone}
+                    required
+                    maxLength={32}
+                    pattern={PATTERN_PHONE}
+                />
+            {/if}
 
-                <div class="submit">
-                    <Button type="submit" {isLoading}>{t.register.register}</Button>
-                </div>
-                {#if success}
-                    <div class="success">
-                        {t.register.success}<br />
-                        {t.register.emailCheck}
-                    </div>
-                {:else if err}
-                    <div class="err">
-                        {err}
-                    </div>
-                {/if}
+            {#if err}
+                <div class="santu-err" role="alert">{err}</div>
+            {/if}
 
-                {#if providers.length > 0}
-                    <div class="providers flex-col gap-05">
-                        <div class="providersSeparator">
-                            <div class="separator"></div>
-                            <div class="registerWith">
-                                <div>
-                                    {t.register.orRegisterWith}
-                                </div>
-                            </div>
-                        </div>
-                        {#each providers as provider}
+            <div class="santu-actions">
+                <Button type="submit" {isLoading}>{s.sendLink}</Button>
+                <a class="santu-link" href="/auth/v1/account">{s.haveAccount}</a>
+            </div>
+
+            {#if providers.length > 0}
+                <div class="santu-field">
+                    <p class="santu-hint">{t.register.orRegisterWith}:</p>
+                    <div class="santu-actions">
+                        {#each providers as provider (provider.id)}
                             <ButtonAuthProvider
                                 ariaLabel={`${t.register.orRegisterWith}: ${provider.name}`}
                                 {provider}
@@ -423,83 +448,18 @@
                             />
                         {/each}
                     </div>
-                {/if}
-            </Form>
-        </div>
+                </div>
+            {/if}
+        </Form>
+    {/if}
 
-        {#if tos}
-            <TosAccept
-                {tos}
-                forceAccept
-                onToSAccept={submitRegistration}
-                onToSCancel={() => (tos = undefined)}
-                skipRequest
-            />
-        {/if}
-
-        <ThemeSwitch absolute />
-        <LangSelector absolute />
-    </ContentCenter>
-</Main>
-
-<style>
-    .container {
-        padding: 1rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        border-radius: var(--border-radius);
-        background: hsla(var(--bg-high) / 0.25);
-    }
-
-    .err {
-        max-width: 16rem;
-    }
-
-    .err,
-    .success {
-        margin-top: 0.5rem;
-    }
-
-    .domainTxt {
-        margin: 0.5rem 0;
-    }
-
-    .providers {
-        margin-top: 1rem;
-    }
-
-    .providersSeparator {
-        margin-top: 1rem;
-        margin-bottom: 0.5rem;
-    }
-
-    .registerWith {
-        display: flex;
-        justify-content: center;
-        margin-top: -0.9rem;
-    }
-
-    .registerWith > div {
-        padding: 0 0.5rem;
-        font-size: 0.8rem;
-        color: hsla(var(--text) / 0.6);
-    }
-
-    .separator {
-        height: 1px;
-        background: hsla(var(--bg-high) / 0.8);
-    }
-
-    .submit {
-        margin-top: 1rem;
-    }
-
-    @media (min-width: 35rem) {
-        .valuesMany {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            column-gap: 1.5rem;
-        }
-    }
-</style>
+    {#if tos}
+        <TosAccept
+            {tos}
+            forceAccept
+            onToSAccept={submitRegistration}
+            onToSCancel={() => (tos = undefined)}
+            skipRequest
+        />
+    {/if}
+</SantuPage>

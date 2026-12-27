@@ -2,58 +2,92 @@
     import type { Snippet } from 'svelte';
     import { page } from '$app/state';
     import { useLang } from '$state/language.svelte';
+    import { useSantu } from '$lib5/santuText';
     import ThemeSwitch from '$lib5/ThemeSwitch.svelte';
-    import tokens from '$lib5/santuTokens.json';
 
     let { children }: { children: Snippet } = $props();
     let pl = $derived(useLang() === 'pl');
-    // Do not change the administrative interface or authentication forms.
+    let s = $derived(useSantu());
+    // Do not change the administrative interface.
     let showFrame = $derived(!page.url.pathname.includes('/admin'));
-    let website = $derived(pl ? 'https://santuos.com/' : 'https://santuos.com/en/');
-    let nav = $derived(tokens.navigation.map((item) => ({
-        href: item.id === 'index' ? website
-            : item.id === 'alpha' ? `${website}alpha.html`
-            : item.id === 'app' ? `${website}app.html`
-            : item.id === 'search' ? `https://search.santuos.com/?lang=${pl ? 'pl' : 'en'}`
-            : item.url,
-        label: pl ? item.pl : item.en,
-    })));
+    // The account page has its own language selector, which also updates the saved user language.
+    let isAccount = $derived(page.url.pathname.endsWith('/account'));
+    let nav = $derived([
+        {
+            href: pl ? 'https://santuos.com/system/' : 'https://santuos.com/en/system/',
+            label: s.system,
+        },
+        { href: `https://search.santuos.com/?lang=${pl ? 'pl' : 'en'}`, label: s.search },
+        {
+            href: pl ? 'https://santuos.com/komunikator/' : 'https://santuos.com/en/messenger/',
+            label: s.messenger,
+        },
+    ]);
+
+    function switchLang() {
+        // same cookie as in <LangSelector>
+        document.cookie = `locale=${pl ? 'en' : 'pl'};Path=/;SameSite=Lax;Max-Age=157680000`;
+        window.location.reload();
+    }
 </script>
 
 {#if showFrame}
     <div class="santu-shell">
         <header class="santu-header">
-            <nav class="santu-nav" aria-label={pl ? 'Nawigacja SantuOS' : 'SantuOS navigation'}>
-                <div class="santu-nav-left">
-                    {#each nav.slice(0, 3) as item (item.href)}
-                        <a href={item.href}>{item.label}</a>
-                    {/each}
-                </div>
-                <a class="santu-logo" href="https://id.santuos.com/" aria-label="SantuOS ID">SantuOS <span>ID</span></a>
+            <div class="santu-nav">
+                <nav class="santu-nav-left" aria-label={s.menu}>
+                    {#each nav as item (item.href)}<a href={item.href}>{item.label}</a>{/each}
+                    <a href="https://id.santuos.com/" aria-current="page">SantuOS ID</a>
+                </nav>
+                <a class="santu-logo" href="https://id.santuos.com/">SantuOS ID</a>
                 <div class="santu-nav-right">
-                    <div class="santu-theme"><ThemeSwitch /></div>
-                    <a class="santu-download" href={`${website}#pobierz`}>{pl ? 'Pobierz alfę' : 'Download alpha'}</a>
+                    {#if isAccount}
+                        <a class="santu-wide" href="https://id.santuos.com/family">{s.family}</a>
+                    {:else}
+                        <button
+                            class="santu-lang santu-wide"
+                            type="button"
+                            lang={pl ? 'en' : 'pl'}
+                            aria-label={pl ? 'English' : 'Polski'}
+                            onclick={switchLang}
+                        >
+                            {pl ? 'EN' : 'PL'}
+                        </button>
+                    {/if}
+                    <div class="santu-theme santu-wide"><ThemeSwitch /></div>
                     <details class="santu-menu">
-                        <summary aria-label={pl ? 'Otwórz menu' : 'Open menu'}><span></span><span></span></summary>
+                        <summary aria-label={s.menu}><span></span><span></span></summary>
                         <div class="santu-menu-links">
-                            {#each nav as item (item.href)}<a href={item.href}>{item.label}</a>{/each}
+                            {#if isAccount}<a href="https://id.santuos.com/family">{s.family}</a
+                                >{/if}
+                            {#each nav as item (item.href)}<a href={item.href}>{item.label}</a
+                                >{/each}
+                            <div class="santu-menu-tools">
+                                {#if !isAccount}
+                                    <button
+                                        class="santu-lang"
+                                        type="button"
+                                        lang={pl ? 'en' : 'pl'}
+                                        onclick={switchLang}
+                                    >
+                                        {pl ? 'English' : 'Polski'}
+                                    </button>
+                                {/if}
+                                <div class="santu-theme"><ThemeSwitch /></div>
+                            </div>
                         </div>
                     </details>
                 </div>
-            </nav>
+            </div>
         </header>
-        <aside class="santu-notice" role="note">
-            {pl ? 'Wersja deweloperska — nie jest jeszcze przeznaczona do codziennego użytku.' : 'Developer version — not yet intended for everyday use.'}
-        </aside>
         <div class="santu-content">{@render children()}</div>
         <footer class="santu-foot">
-            <nav aria-label={pl ? 'Nawigacja w stopce' : 'Footer navigation'}>
-                {#each nav as item (item.href)}<a href={item.href}>{item.label}</a>{/each}
-                <a href="https://id.santuos.com/about">{pl ? 'O projekcie' : 'About'}</a>
-                <a href="https://id.santuos.com/privacy">{pl ? 'Prywatność' : 'Privacy'}</a>
-                <a href="https://id.santuos.com/terms">{pl ? 'Regulamin' : 'Terms'}</a>
-                <a href="https://id.santuos.com/safety">{pl ? 'Bezpieczeństwo' : 'Safety'}</a>
-                <a href="https://id.santuos.com/kontakt">{pl ? 'Kontakt' : 'Contact'}</a>
+            <p>{s.tagline}</p>
+            <nav aria-label={s.footer}>
+                <a href="https://id.santuos.com/privacy">{s.privacy}</a>
+                <a href="https://id.santuos.com/terms">{s.terms}</a>
+                <a href="https://id.santuos.com/safety">{s.safety}</a>
+                <a href="https://id.santuos.com/kontakt">{s.contact}</a>
             </nav>
         </footer>
     </div>
@@ -62,39 +96,242 @@
 {/if}
 
 <style>
-    .santu-shell { display:flex; flex-direction:column; width:100%; min-height:100dvh; }
-    .santu-content { flex:1; position:relative; }
-    .santu-content :global(input:not([type=checkbox]):not([type=radio])) { min-height:44px; padding:10px 12px; color:var(--santu-ink); background:var(--santu-white); border:1px solid var(--santu-line); border-radius:var(--santu-r-s); }
-    .santu-content :global(input:focus-visible) { outline:2px solid var(--santu-ring); outline-offset:2px; }
-    .santu-content :global(button.l1), .santu-content :global(button.l2), .santu-content :global(button.l3), .santu-content :global(button.l1d), .santu-content :global(button.l2d), .santu-content :global(button.l3d) { min-height:44px; padding:8px 14px; border-radius:var(--santu-r-s); font-size:15px; font-weight:500; }
-    .santu-content :global(button.l1:not(:disabled)) { color:#fff; background:var(--santu-main); border-color:var(--santu-main); }
-    .santu-content :global(button.l1:disabled) { color:var(--santu-mut); background:var(--santu-line); border-color:transparent; }
-    .santu-content :global(button.l2:not(:disabled)) { color:var(--santu-link); background:var(--santu-white); border-color:var(--santu-line); }
-    .santu-content :global(.theme-switch.absolute) { display:none; }
-    .santu-header { padding:14px 14px 0; }
-    .santu-nav { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; max-width:880px; min-height:58px; margin:auto; padding:6px 6px 6px 20px; border:1px solid #ffffff2b; border-radius:14px; background:#12151f; color:#fff; }
-    .santu-nav a, .santu-nav a:visited { color:#fff; text-decoration:none; }
-    .santu-nav a:hover { color:#ffc145; }
-    .santu-nav-left, .santu-nav-right { display:flex; align-items:center; gap:18px; }
-    .santu-nav-left { font-size:14px; }
-    .santu-nav-right { justify-content:flex-end; gap:8px; }
-    .santu-logo { white-space:nowrap; font-size:23px; font-weight:600; letter-spacing:-.05em; }
-    .santu-logo span { font-size:14px; letter-spacing:0; color:#ffc145; }
-    .santu-download, .santu-nav .santu-download:visited { padding:10px 16px; border-radius:9px; background:#ffc145; color:#12151f; font-size:14px; font-weight:600; white-space:nowrap; }
-    .santu-menu { position:relative; }
-    .santu-menu summary { list-style:none; cursor:pointer; padding:14px; border-radius:9px; }
-    .santu-menu summary::-webkit-details-marker { display:none; }
-    .santu-menu summary span { display:block; width:20px; height:2px; margin:4px 0; background:#fff; }
-    .santu-menu-links { position:absolute; z-index:20; right:0; top:100%; min-width:190px; padding:10px; border:1px solid #ffffff2b; border-radius:14px; background:#12151f; }
-    .santu-menu-links a { display:block; padding:8px 10px; white-space:nowrap; }
-    .santu-notice { margin:16px auto 0; width:min(880px, calc(100% - 28px)); padding:12px 16px; border:1px solid hsl(var(--action) / .5); border-radius:12px; background:hsl(var(--action) / .1); color:hsl(var(--text-high)); font-size:14px; }
-    .santu-foot { padding:24px max(16px, calc((100% - 880px)/2)); border-top:1px solid hsl(var(--bg-high)); }
-    .santu-foot nav { display:flex; flex-wrap:wrap; gap:10px 20px; }
-    .santu-foot a { color:hsl(var(--text)); font-size:14px; text-decoration:none; }
-    .santu-foot a:hover { color:hsl(var(--action)); text-decoration:underline; }
-    .santu-nav :global(button), .santu-nav :global(svg) { color:#fff; }
-    .santu-nav a:focus-visible, .santu-menu summary:focus-visible { outline:3px solid #ffc145; outline-offset:3px; }
-    @media (max-width:780px) { .santu-nav { grid-template-columns:1fr auto; padding-left:14px; } .santu-nav-left { display:none; } }
-    @media (max-width:400px) { .santu-download { padding:10px; font-size:12px; } .santu-nav-right { gap:2px; } }
-    @media (max-width:360px) { .santu-logo { font-size:20px; } .santu-menu summary { padding:10px; } }
+    .santu-shell {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-height: 100dvh;
+    }
+    .santu-content {
+        flex: 1;
+        position: relative;
+    }
+    .santu-content > :global(main:not(#santu-page)) {
+        padding-top: 28px;
+    }
+    .santu-content :global(input:not([type='checkbox']):not([type='radio'])) {
+        min-height: 44px;
+        padding: 10px 12px;
+        color: var(--santu-ink);
+        background: var(--santu-white);
+        border: 1px solid var(--santu-line);
+        border-radius: var(--santu-r-s);
+    }
+    .santu-content :global(input:focus-visible) {
+        outline: 2px solid var(--santu-ring);
+        outline-offset: 2px;
+    }
+    .santu-content :global(button.l1),
+    .santu-content :global(button.l2),
+    .santu-content :global(button.l3),
+    .santu-content :global(button.l1d),
+    .santu-content :global(button.l2d),
+    .santu-content :global(button.l3d) {
+        min-height: 44px;
+        padding: 8px 14px;
+        border-radius: var(--santu-r-s);
+        font-size: 15px;
+        font-weight: 500;
+    }
+    .santu-content :global(button.l1:not(:disabled)) {
+        color: #fff;
+        background: var(--santu-main);
+        border-color: var(--santu-main);
+    }
+    .santu-content :global(button.l1:disabled) {
+        color: var(--santu-mut);
+        background: var(--santu-line);
+        border-color: transparent;
+    }
+    .santu-content :global(button.l2:not(:disabled)) {
+        color: var(--santu-link);
+        background: var(--santu-white);
+        border-color: var(--santu-line);
+    }
+    .santu-content :global(.theme-switch.absolute) {
+        display: none;
+    }
+    .santu-header {
+        padding: 14px 14px 0;
+    }
+    .santu-nav {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        width: min(1000px, 100%);
+        min-height: 58px;
+        margin: auto;
+        padding: 6px 6px 6px 20px;
+        border: 1px solid #ffffff2b;
+        border-radius: var(--santu-r-l);
+        background: var(--santu-panel);
+        color: #fff;
+        font-size: 15px;
+        letter-spacing: -0.012em;
+    }
+    .santu-nav a,
+    .santu-nav a:visited,
+    .santu-lang {
+        color: #d5d8e0;
+        text-decoration: none;
+    }
+    .santu-nav a:hover,
+    .santu-lang:hover,
+    .santu-nav [aria-current] {
+        color: #fff;
+    }
+    .santu-nav-left {
+        display: flex;
+        gap: 18px;
+        white-space: nowrap;
+    }
+    .santu-nav-left [aria-current] {
+        box-shadow: 0 2px 0 #ffc145;
+    }
+    .santu-nav-right {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 6px;
+    }
+    .santu-nav .santu-logo,
+    .santu-nav .santu-logo:visited {
+        padding: 4px 14px;
+        color: #fff;
+        white-space: nowrap;
+        font-size: 23px;
+        font-weight: 600;
+        letter-spacing: -0.05em;
+    }
+    .santu-lang {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0 8px;
+        border: 0;
+        background: none;
+        cursor: pointer;
+    }
+    .santu-theme :global(button) {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+    }
+    /* one half-filled circle for both modes, as on santuos.com */
+    .santu-theme :global(.icon) {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        border: 2px solid #d5d8e0;
+        border-radius: 50%;
+        background: linear-gradient(90deg, transparent 50%, #d5d8e0 50%);
+    }
+    .santu-theme :global(.icon svg) {
+        display: none;
+    }
+    .santu-menu {
+        display: none;
+        position: relative;
+    }
+    .santu-menu summary {
+        display: grid;
+        place-content: center;
+        width: 44px;
+        height: 44px;
+        list-style: none;
+        cursor: pointer;
+        border-radius: var(--santu-r-s);
+        background: #ffffff1c;
+    }
+    .santu-menu summary::-webkit-details-marker {
+        display: none;
+    }
+    .santu-menu summary span {
+        display: block;
+        width: 20px;
+        height: 2px;
+        margin: 3.5px 0;
+        background: #fff;
+    }
+    .santu-menu-links {
+        position: absolute;
+        z-index: 20;
+        top: 58px;
+        right: -7px;
+        width: calc(100vw - 28px);
+        max-width: 420px;
+        padding: 14px 22px 18px;
+        border: 1px solid #ffffff2b;
+        border-radius: var(--santu-r-l);
+        background: var(--santu-panel);
+    }
+    .santu-menu-links a {
+        display: block;
+        padding: 11px 0;
+        font-size: 17px;
+    }
+    .santu-menu-tools {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid #ffffff2b;
+        font-size: 17px;
+    }
+    .santu-menu-tools .santu-lang {
+        padding: 0;
+    }
+    .santu-foot {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 14px 40px;
+        width: min(1000px, 100% - 48px);
+        margin: 0 auto;
+        padding: 28px 0 40px;
+        border-top: 1px solid var(--santu-line);
+        font-size: 15px;
+        letter-spacing: -0.012em;
+    }
+    .santu-foot p {
+        margin: 0;
+        color: var(--santu-mut);
+    }
+    .santu-foot nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 22px;
+    }
+    .santu-foot a,
+    .santu-foot a:visited {
+        color: var(--santu-ink);
+        text-decoration: none;
+    }
+    .santu-foot a:hover {
+        text-decoration: underline;
+    }
+    .santu-nav :focus-visible,
+    .santu-theme :global(button:focus-visible) {
+        outline: 3px solid #ffc145;
+        outline-offset: 3px;
+    }
+    @media (max-width: 860px) {
+        .santu-nav {
+            grid-template-columns: 1fr auto;
+            padding-left: 8px;
+        }
+        .santu-nav-left,
+        .santu-wide {
+            display: none;
+        }
+        .santu-menu {
+            display: block;
+        }
+    }
+    @media (max-width: 600px) {
+        .santu-foot {
+            width: calc(100% - 44px);
+        }
+    }
 </style>
