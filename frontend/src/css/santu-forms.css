@@ -86,6 +86,19 @@ width of the window (only l on small phones). This styles the unchanged Rauthy c
 #santu-page .santu-quiet {
     margin-top: -16px;
 }
+#santu-page .santu-break {
+    overflow-wrap: anywhere;
+}
+#santu-page .santu-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding-left: 20px;
+}
+#santu-page .santu-list li {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
 
 /* fields */
 #santu-page form .container {

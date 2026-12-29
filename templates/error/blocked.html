@@ -1,23 +1,129 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pl">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- no favicon request, a blocked address would not get it anyway -->
+    <link rel="icon" href="data:,">
     <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Roboto', 'Segoe UI', 'Oxygen',
-            'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-            sans-serif;
-            color: #383838;
+        /* No external files: a blocked address may not get anything else from us.
+           Colours and sizes as on the other SantuOS ID pages. */
+        :root {
+            color-scheme: light dark;
+            --bg: #f3f4f6;
+            --ink: #12151f;
+            --mut: #5b6172;
+            --panel: #12151f;
         }
-
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #0c0f17;
+                --ink: #f1f3f8;
+                --mut: #a9b0c2;
+                --panel: #1a1f2d;
+            }
+        }
+        body {
+            margin: 0;
+            font: 17px/1.5 'Host Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            letter-spacing: -0.012em;
+            color: var(--ink);
+            background: var(--bg);
+        }
+        header {
+            padding: 14px 14px 0;
+        }
+        header div {
+            display: grid;
+            place-items: center;
+            max-width: 1000px;
+            min-height: 58px;
+            margin: auto;
+            border: 1px solid #ffffff2b;
+            border-radius: 14px;
+            background: var(--panel);
+            color: #fff;
+            font-size: 23px;
+            font-weight: 600;
+            letter-spacing: -0.05em;
+        }
+        main {
+            width: min(1000px, 100% - 48px);
+            margin: 0 auto;
+            padding: 56px 0;
+        }
         h1 {
-            font-size: 1.3rem;
+            margin: 0 0 28px;
+            font-size: 56px;
+            font-weight: 400;
+            line-height: 1.02;
+            letter-spacing: -0.045em;
+            text-wrap: balance;
+        }
+        p {
+            max-width: 520px;
+            margin: 0 0 20px;
+            font-size: 19px;
+            line-height: 1.45;
+            text-wrap: pretty;
+        }
+        p b {
+            font-weight: 600;
+        }
+        .mut {
+            font-size: 15px;
+            color: var(--mut);
+            overflow-wrap: anywhere;
+        }
+        /* without scripts both languages stay visible */
+        section + section {
+            margin-top: 56px;
+        }
+        [data-lang='pl'] section:lang(en),
+        [data-lang='en'] section:lang(pl) {
+            display: none;
+        }
+        [data-lang] section + section {
+            margin-top: 0;
+        }
+        @media (max-width: 600px) {
+            main {
+                width: calc(100% - 40px);
+                padding: 30px 0;
+            }
+            h1 {
+                font-size: 42px;
+            }
+            p {
+                font-size: 18px;
+            }
         }
     </style>
-    <title>Blocked</title>
+    <title>SantuOS ID</title>
 </head>
 <body>
-<h1>Forbidden</h1>
-<p>You have been blocked.</p>
+<header><div>SantuOS ID</div></header>
+<main>
+    <section lang="pl">
+        <h1>Dostęp zablokowany</h1>
+        <p>Z Twojej sieci nie można teraz otworzyć SantuOS ID.</p>
+        <p>Spróbuj z innej, np. przez internet w telefonie. Jeśli masz włączony VPN, wyłącz go.</p>
+    </section>
+    <section lang="en">
+        <h1>Access blocked</h1>
+        <p>SantuOS ID cannot be opened from your network right now.</p>
+        <p>Try another one, for example mobile data on your phone. If a VPN is on, turn it off.</p>
+    </section>
+</main>
+<script>
+    // the language chosen on SantuOS ID, else the one of the browser
+    var cookie = /(?:^|;\s*)locale=([a-z]+)/.exec(document.cookie);
+    var lang = cookie ? cookie[1] : navigator.language || 'en';
+    lang = lang.toLowerCase().indexOf('pl') === 0 ? 'pl' : 'en';
+    var root = document.documentElement;
+    root.lang = lang;
+    root.setAttribute('data-lang', lang);
+    document.title = (lang === 'pl' ? 'Dostęp zablokowany' : 'Access blocked') + ' • SantuOS ID';
+</script>
 </body>
 </html>

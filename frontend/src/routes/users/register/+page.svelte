@@ -10,7 +10,7 @@
     } from '$utils/constants';
     import Input from '$lib5/form/Input.svelte';
     import SantuPage from '$lib5/SantuPage.svelte';
-    import { useSantu } from '$lib5/santuText';
+    import { registerError, useSantu } from '$lib5/santuText';
     import { useI18n } from '$state/i18n.svelte';
     import Template from '$lib5/Template.svelte';
     import { useParam } from '$state/param.svelte';
@@ -54,6 +54,7 @@
 
     let isLoading = $state(false);
     let err = $state('');
+    let errRaw = $state('');
     let success = $state(false);
     let isAddressChange = $state(false);
 
@@ -220,7 +221,7 @@
         }
 
         if (restrictedDomain && !values.email.endsWith(restrictedDomain)) {
-            err = t.register.domainErr;
+            err = s.regDomain(restrictedDomain);
             return;
         }
 
@@ -254,7 +255,8 @@
                     err = t.register.alreadyRegisteredUsername;
                 }
             } else {
-                err = error;
+                err = registerError(error);
+                errRaw = error;
             }
         } else {
             err = '';
@@ -428,6 +430,13 @@
 
             {#if err}
                 <div class="santu-err" role="alert">{err}</div>
+                <!-- the server text is only of use if we have no better sentence for it -->
+                {#if err === s.regFailed}
+                    <details>
+                        <summary>{s.details}</summary>
+                        <p class="santu-hint santu-break">{errRaw}</p>
+                    </details>
+                {/if}
             {/if}
 
             <div class="santu-actions">

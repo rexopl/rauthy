@@ -1,26 +1,25 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { redirectToLogin } from '$utils/helpers';
-    import LangSelector from '$lib5/LangSelector.svelte';
     import Input from '$lib5/form/Input.svelte';
     import Button from '$lib5/button/Button.svelte';
     import { TPL_DEVICE_USER_CODE_LENGTH } from '$utils/constants';
     import { fetchSolvePow } from '$utils/pow';
-    import Main from '$lib5/Main.svelte';
-    import ContentCenter from '$lib5/ContentCenter.svelte';
-    import { useI18n } from '$state/i18n.svelte';
+    import Form from '$lib5/form/Form.svelte';
+    import SantuPage from '$lib5/SantuPage.svelte';
+    import { useSantu } from '$lib5/santuText';
     import Template from '$lib5/Template.svelte';
     import { useParam } from '$state/param.svelte';
-    import ThemeSwitch from '$lib5/ThemeSwitch.svelte';
     import type { SessionResponse } from '$api/types/session.ts';
     import { fetchGet, fetchPost } from '$api/fetch';
     import { PATTERN_ALNUM } from '$utils/patterns';
     import type { DeviceVerifyRequest, DeviceVerifyResponse } from '$api/types/device.ts';
 
-    let t = useI18n();
+    let s = useSantu();
     let session: undefined | SessionResponse = $state();
 
     let err = $state('');
+    let errDetails = $state('');
     let isError = $state(false);
     let isLoading = $state(false);
     let userCodeLength = $state(8);
@@ -51,23 +50,25 @@
 
     async function onSubmit(deviceAccepted: 'accept' | 'decline' | 'pending') {
         err = '';
+        errDetails = '';
 
         if (isError) {
             return;
         }
         if (userCode.length < userCodeLength) {
-            err = t.common.errTooShort;
+            err = s.deviceCodeLength(userCodeLength);
             return;
         }
         if (userCode.length > userCodeLength) {
-            err = t.common.errTooLong;
+            err = s.deviceCodeLength(userCodeLength);
             return;
         }
         isLoading = true;
 
         let pow = await fetchSolvePow();
         if (!pow) {
-            err = 'PoW error - please contact your administrator';
+            err = s.genericError;
+            isLoading = false;
             return;
         }
         let payload: DeviceVerifyRequest = {
@@ -85,11 +86,12 @@
             }, 2000);
         } else if (res.status === 204) {
             isDeclined = true;
-        } else if (res.status === 404) {
-            err = t.device.wrongOrExpired;
+        } else if (res.status === 404 || res.error?.message === 'DeviceAuthCode does not exist') {
+            err = s.deviceWrongCode;
         } else {
             console.error(res);
-            err = res.error?.message || '';
+            err = s.genericError;
+            errDetails = res.error?.message || '';
         }
 
         isLoading = false;
@@ -97,125 +99,75 @@
 </script>
 
 <svelte:head>
-    <title>{t?.device.title || 'Device Authorization'}</title>
+    <title>{s?.deviceTitle || 'Device Authorization'} • SantuOS ID</title>
 </svelte:head>
 
 <Template id={TPL_DEVICE_USER_CODE_LENGTH} bind:value={userCodeLength} />
 
-<Main>
-    <ContentCenter>
-        {#if session}
-            <div class="container">
-                <div class="name">
-                    <h2>{t.device.title}</h2>
-                </div>
+{#snippet error()}
+    {#if err}
+        <div class="santu-err" role="alert">{err}</div>
+        {#if errDetails}
+            <details>
+                <summary>{s.details}</summary>
+                <p class="santu-hint santu-break">{errDetails}</p>
+            </details>
+        {/if}
+    {/if}
+{/snippet}
 
-                {#if scopes === undefined}
-                    <div class="desc">
-                        {t.device.desc.replace('{{count}}', userCodeLength.toString())}
-                    </div>
+<SantuPage
+    title={isAccepted
+        ? s.deviceOkTitle
+        : isDeclined
+          ? s.deviceNoTitle
+          : scopes
+            ? s.deviceAskTitle
+            : s.deviceTitle}
+>
+    {#if session}
+        {#if scopes === undefined}
+            <p class="santu-lead">{s.deviceLead}</p>
 
-                    <Input
-                        name="userCode"
-                        autocomplete="off"
-                        label={t.device.userCode}
-                        placeholder={t.device.userCode}
-                        bind:value={userCode}
-                        bind:isError
-                        required
-                        min={userCodeLength.toString()}
-                        max={userCodeLength.toString()}
-                        pattern={PATTERN_ALNUM}
-                    />
+            <Form action="" onSubmit={() => onSubmit('pending')}>
+                <Input
+                    name="userCode"
+                    autocomplete="off"
+                    label={s.deviceCode}
+                    placeholder={s.deviceCode}
+                    errMsg={s.deviceCodeLength(userCodeLength)}
+                    width="var(--santu-m)"
+                    bind:value={userCode}
+                    bind:isError
+                    required
+                    min={userCodeLength.toString()}
+                    max={userCodeLength.toString()}
+                    pattern={PATTERN_ALNUM}
+                />
 
-                    <div class="btn">
-                        <Button onclick={() => onSubmit('pending')} {isLoading}>
-                            {t.device.submit}
-                        </Button>
-                    </div>
-                {:else if isAccepted}
-                    <div class="desc">
-                        <p>{t.device.isAccepted}</p>
-                        <p>{t.device.autoRedirectAccount}</p>
-                    </div>
-                {:else if isDeclined}
-                    <div class="desc">
-                        <p class="declined">{t.device.isDeclined}</p>
-                        <p>{t.device.closeWindow}</p>
-                    </div>
-                {:else}
-                    <div class="desc">
-                        {t.device.descScopes}
-                        <ul>
-                            {#each scopes as scope}
-                                <li>{scope}</li>
-                            {/each}
-                        </ul>
-                    </div>
+                {@render error()}
 
-                    <div class="inline">
-                        <Button onclick={() => onSubmit('accept')} {isLoading}>
-                            {t.device.accept}
-                        </Button>
-                        <Button level={-1} onclick={() => onSubmit('decline')} {isLoading}>
-                            {t.device.decline}
-                        </Button>
-                    </div>
-                {/if}
+                <Button type="submit" {isLoading}>{s.next}</Button>
+            </Form>
+        {:else if isAccepted}
+            <p class="santu-lead" role="status">{s.deviceOkLead}</p>
+        {:else if isDeclined}
+            <p class="santu-lead" role="status">{s.deviceNoLead}</p>
+        {:else}
+            <p class="santu-lead">{s.deviceAskLead} <b>{userCode}</b>:</p>
+            <ul class="santu-list">
+                {#each scopes as scope}
+                    <li>{s.scopes[scope] ?? scope}</li>
+                {/each}
+            </ul>
+            <p class="santu-hint">{s.deviceAskHint}</p>
 
-                <div class="err">{err}</div>
+            {@render error()}
+
+            <div class="santu-actions">
+                <Button onclick={() => onSubmit('accept')} {isLoading}>{s.allow}</Button>
+                <Button level={2} onclick={() => onSubmit('decline')} {isLoading}>{s.deny}</Button>
             </div>
         {/if}
-
-        <ThemeSwitch absolute />
-        <LangSelector absolute />
-    </ContentCenter>
-</Main>
-
-<style>
-    ul {
-        margin-top: 0.5rem;
-    }
-
-    li {
-        margin-left: 1rem;
-    }
-
-    .btn {
-        margin-top: 0.5rem;
-    }
-
-    .container {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        max-width: 18rem;
-        padding: 1rem;
-        border: 1px solid hsl(var(--bg-high));
-        border-radius: var(--border-radius);
-        box-shadow: 0.2rem 0.2rem 0.2rem rgba(128, 128, 128, 0.1);
-    }
-
-    .declined {
-        color: hsl(var(--error));
-    }
-
-    .err,
-    .desc {
-        margin: 0 0.33rem 1rem 0.33rem;
-    }
-
-    .err {
-        color: hsl(var(--error));
-    }
-
-    .inline {
-        padding: 0.5rem;
-        display: flex;
-        gap: 0.5rem;
-    }
-
-    .name {
-        margin: -10px 5px 0 5px;
-    }
-</style>
+    {/if}
+</SantuPage>

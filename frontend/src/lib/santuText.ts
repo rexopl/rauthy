@@ -1,6 +1,6 @@
 import { useLang } from '$state/language.svelte';
 
-// SantuOS ID wording for the login, registration and password pages. It lives outside of the
+// SantuOS ID wording for the pages outside of the account and admin areas. It lives outside of the
 // upstream i18n files to keep Rauthy updates simple. Other languages fall back to English.
 const pl = {
     // frame
@@ -83,6 +83,66 @@ const pl = {
     errorServer: 'Serwer ma teraz kłopot. Spróbuj ponownie za chwilę.',
     retry: 'Spróbuj ponownie',
     details: 'Szczegóły błędu',
+    // start page
+    startTitle: 'Konto rodzica',
+    admin: 'Administracja',
+    // device code
+    deviceTitle: 'Połącz urządzenie',
+    deviceLead: 'Wpisz kod, który widzisz na urządzeniu.',
+    deviceCode: 'Kod z\u00a0urządzenia',
+    deviceCodeLength: (n: number) => `Wpisz cały kod (liczba znaków: ${n}).`,
+    deviceWrongCode: 'Ten kod nie pasuje albo wygasł. Weź aktualny kod z\u00a0urządzenia.',
+    next: 'Dalej',
+    deviceAskTitle: 'Dać dostęp urządzeniu?',
+    deviceAskLead: 'O co prosi urządzenie z\u00a0kodem',
+    deviceAskHint: 'Pozwól tylko wtedy, gdy to Twoje urządzenie i\u00a0masz je przed sobą.',
+    allow: 'Pozwól',
+    deny: 'Odmów',
+    deviceOkTitle: 'Urządzenie ma dostęp',
+    deviceOkLead: 'Możesz do niego wrócić. Za chwilę zobaczysz tu swoje konto.',
+    deviceNoTitle: 'Dostęp odrzucony',
+    deviceNoLead: 'Urządzenie nie dostało dostępu. Możesz zamknąć to okno.',
+    scopes: {
+        openid: 'Potwierdzenie, kim jesteś',
+        profile: 'Imię i\u00a0dane Twojego konta',
+        email: 'Adres e-mail',
+        groups: 'Grupy, do których należysz',
+        address: 'Adres zamieszkania',
+        phone: 'Numer telefonu',
+        offline_access: 'Stały dostęp, bez ponownego logowania',
+    } as Record<string, string>,
+    genericError: 'Coś poszło nie tak. Spróbuj ponownie.',
+    // new e-mail address confirmed
+    emailChangedTitle: 'E-mail zmieniony',
+    emailChangedLead: 'Od teraz logujesz się adresem',
+    emailBefore: 'Poprzedni adres:',
+    // "this was not me" link from the new sign-in e-mail
+    revokedTitle: 'Wylogowaliśmy Twoje konto',
+    revokedLead:
+        'Zakończyliśmy logowania w\u00a0przeglądarkach i\u00a0aplikacjach, czasem trwa to chwilę. Urządzenia połączone kodem trzeba sprawdzić osobno.',
+    revokedPassword:
+        'Teraz zmień hasło. Jeśli to samo hasło masz gdzieś indziej, zmień je także tam.',
+    // the tab and the labels are the ones of the account page
+    revokedDevices:
+        'Potem otwórz na stronie konta „Urządzenia”. Rozwiń urządzenie, którego nie znasz, i\u00a0kliknij ikonę obok „Dostęp można odnawiać do”. Jeśli jej nie ma, dostęp sam wygaśnie.',
+    revokedButton: 'Zaloguj się i\u00a0zmień hasło',
+    // return from an external login provider
+    signingIn: 'Logowanie…',
+    confirmTitle: 'Potwierdź logowanie',
+    mfaTitle: 'Potrzebne drugie zabezpieczenie',
+    updateTitle: 'Uzupełnij dane konta',
+    updateLead: 'Brakuje kilku informacji o\u00a0koncie. Uzupełnij je, żeby się zalogować.',
+    signInFailed: 'Nie udało się zalogować',
+    notLinked: 'Konto z\u00a0tym adresem już istnieje. Zaloguj się tak jak dotąd.',
+    noAccount: 'Nie ma konta z\u00a0tym adresem. Za chwilę wrócimy na początek.',
+    callbackGone:
+        'Logowanie trwało za długo albo strona została odświeżona. Zacznij od nowa. Za chwilę wrócimy na początek.',
+    // open registration errors
+    regClosed: 'Nie można teraz zakładać nowych kont. Jeśli masz już konto, zaloguj się.',
+    regDomain: (domain: string) =>
+        `Konto można założyć tylko z\u00a0adresem kończącym się na @${domain}. Podaj taki e-mail.`,
+    regBlocked: 'Tego adresu nie da się użyć. Podaj inny e-mail.',
+    regFailed: 'Nie udało się założyć konta. Spróbuj ponownie za chwilę.',
 };
 
 const en: typeof pl = {
@@ -158,10 +218,93 @@ const en: typeof pl = {
     errorServer: 'The server has a problem right now. Try again in a moment.',
     retry: 'Try again',
     details: 'Error details',
+    startTitle: 'Parent account',
+    admin: 'Administration',
+    deviceTitle: 'Connect a device',
+    deviceLead: 'Enter the code shown on the device.',
+    deviceCode: 'Code from the device',
+    deviceCodeLength: (n: number) => `Enter the whole code (${n} characters).`,
+    deviceWrongCode: 'This code is wrong or has expired. Take the current code from the device.',
+    next: 'Next',
+    deviceAskTitle: 'Give this device access?',
+    deviceAskLead: 'Requested by the device with code',
+    deviceAskHint: 'Allow it only if this is your device and you have it in front of you.',
+    allow: 'Allow',
+    deny: 'Deny',
+    deviceOkTitle: 'The device has access',
+    deviceOkLead: 'You can go back to it. Your account will open here in a moment.',
+    deviceNoTitle: 'Access denied',
+    deviceNoLead: 'The device did not get access. You can close this window.',
+    scopes: {
+        openid: 'Confirmation of who you are',
+        profile: 'Your name and account data',
+        email: 'Email address',
+        groups: 'The groups you belong to',
+        address: 'Home address',
+        phone: 'Phone number',
+        offline_access: 'Lasting access, without signing in again',
+    },
+    genericError: 'Something went wrong. Try again.',
+    emailChangedTitle: 'Email changed',
+    emailChangedLead: 'From now on you sign in with',
+    emailBefore: 'Previous address:',
+    revokedTitle: 'We signed your account out',
+    revokedLead:
+        'We ended the sign-ins in browsers and apps, in some it may take a moment. Devices connected with a code have to be checked separately.',
+    revokedPassword:
+        'Change your password now. If you use the same password elsewhere, change it there too.',
+    revokedDevices:
+        'Then open “Devices” on your account page. Expand a device you do not recognise and click the icon next to “Access renewable until”. If there is no icon, the access will run out by itself.',
+    revokedButton: 'Sign in and change password',
+    signingIn: 'Signing in…',
+    confirmTitle: 'Confirm the sign-in',
+    mfaTitle: 'A second check is needed',
+    updateTitle: 'Complete your account',
+    updateLead: 'Some account details are missing. Add them to sign in.',
+    signInFailed: 'Sign-in failed',
+    notLinked: 'An account with this address already exists. Sign in the way you did before.',
+    noAccount: 'There is no account with this address. We will take you back to the start.',
+    callbackGone:
+        'Signing in took too long or the page was reloaded. Start again. We will take you back to the start.',
+    regClosed: 'New accounts cannot be created right now. If you already have one, sign in.',
+    regDomain: (domain: string) =>
+        `An account can only be created with an address ending in @${domain}. Enter such an email.`,
+    regBlocked: 'This address cannot be used. Enter a different email.',
+    regFailed: 'The account could not be created. Try again in a moment.',
 };
 
 export function useSantu(): typeof pl {
     return useLang() === 'pl' ? pl : en;
+}
+
+// The errors of the open registration (`post_users_register_handle`) are English only.
+export function registerError(message: string): string {
+    const s = useSantu();
+    if (message === 'Open User Registration is disabled') {
+        return s.regClosed;
+    }
+    if (message === 'Domain is blacklisted') {
+        return s.regBlocked;
+    }
+    const domain = /^Domain for the open registration are restricted to '@(.+)'$/.exec(
+        message,
+    )?.[1];
+    return domain ? s.regDomain(domain) : s.regFailed;
+}
+
+// The sentence for a failed return from an external login provider. `error` is the technical text.
+export function callbackError(error: string): string {
+    const s = useSantu();
+    if (error.endsWith('already exists but is not linked to this provider.')) {
+        return s.notLinked;
+    }
+    if (error === 'User not found') {
+        return s.noAccount;
+    }
+    if (error.startsWith('Callback Code not found')) {
+        return s.callbackGone;
+    }
+    return error.startsWith('HTTP 5') ? s.errorServer : s.errorLead;
 }
 
 // The password policy as one sentence, for example

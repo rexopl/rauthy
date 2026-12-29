@@ -2,11 +2,11 @@
     import { getProviderToken, getVerifierUpstreamFromStorage } from '$utils/helpers';
     import { onMount } from 'svelte';
     import WebauthnRequest from '$lib5/WebauthnRequest.svelte';
-    import LangSelector from '$lib5/LangSelector.svelte';
     import Button from '$lib5/button/Button.svelte';
     import { useI18n } from '$state/i18n.svelte';
     import { useParam } from '$state/param.svelte';
-    import ThemeSwitch from '$lib5/ThemeSwitch.svelte';
+    import SantuPage from '$lib5/SantuPage.svelte';
+    import { callbackError, useSantu } from '$lib5/santuText';
     import type { WebauthnAdditionalData } from '$mfa/webauthn/types.ts';
     import { fetchGet, fetchPost, type IResponse } from '$api/fetch';
     import type {
@@ -18,12 +18,12 @@
     import { IS_DEV } from '$utils/constants';
     import type { ToSAwaitLoginResponse, ToSLatestResponse } from '$api/types/tos';
     import TosAccept from '$lib/TosAccept.svelte';
-    import ContentCenter from '$lib/ContentCenter.svelte';
     import type { MfaPurpose } from '$api/types/mfa';
     import OtpRequest from '$lib5/OtpRequest.svelte';
     import type { OtpAdditionalData } from '$mfa/otp/types';
 
     let t = useI18n();
+    let s = useSantu();
     let clientMfaForce = $state(false);
     let error = $state('');
 
@@ -35,6 +35,22 @@
     let tosAcceptCode = $state('');
     let tosForceAccept = $state(false);
     let needsValuesUpdate = $state(false);
+
+    let title = $derived.by(() => {
+        if (mfaPurpose) {
+            return s.confirmTitle;
+        }
+        if (clientMfaForce) {
+            return s.mfaTitle;
+        }
+        if (needsValuesUpdate) {
+            return s.updateTitle;
+        }
+        return error ? s.signInFailed : s.signingIn;
+    });
+
+    // `error` holds the technical text, which is shown in the details only
+    let errorLead = $derived(callbackError(error));
 
     onMount(async () => {
         let pErr = useParam('error').get();
@@ -122,7 +138,8 @@
             // any upstream provider link (or the wrong one)
             error = res.error?.message || 'HTTP 403 Forbidden';
         } else if (res.status === 404) {
-            error = 'User not found';
+            // also an expired or already used callback answers with 404
+            error = res.error?.message || 'User not found';
             setTimeout(() => {
                 window.location.replace('/auth/v1/');
             }, 5000);
@@ -174,10 +191,10 @@
 </script>
 
 <svelte:head>
-    <title>Callback</title>
+    <title>{s?.signIn || 'Callback'} • SantuOS ID</title>
 </svelte:head>
 
-<ContentCenter>
+<SantuPage {title}>
     {#if mfaPurpose}
         {#if mfaKind == 'webauthn'}
             <WebauthnRequest purpose={mfaPurpose} onSuccess={onMfaSuccess} onError={onMfaError} />
@@ -190,16 +207,11 @@
             />
         {/if}
     {:else if clientMfaForce}
-        <div class="btn flex-col">
-            <Button onclick={() => (window.location.href = '/auth/v1/account')}>Account</Button>
-        </div>
+        <p class="santu-lead">{s.needsMfa}</p>
+        <Button onclick={() => (window.location.href = '/auth/v1/account')}>{s.toAccount}</Button>
     {:else if needsValuesUpdate}
-        <div>
-            <p>{t.authorize.needsUserUpdate}</p>
-            <Button onclick={() => window.location.replace('/auth/v1/account')}>
-                {t.authorize.navigateToAccount}
-            </Button>
-        </div>
+        <p class="santu-lead">{s.updateLead}</p>
+        <Button onclick={() => window.location.replace('/auth/v1/account')}>{s.toAccount}</Button>
     {:else if tos}
         <TosAccept
             {tos}
@@ -209,23 +221,11 @@
             {onToSCancel}
         />
     {:else if error}
-        <div class="err">
-            {error}
-        </div>
+        <p class="santu-lead" role="alert">{errorLead}</p>
+        <a class="santu-btn" href="/auth/v1/account">{s.signIn}</a>
+        <details>
+            <summary>{s.details}</summary>
+            <p class="santu-hint santu-break">{error}</p>
+        </details>
     {/if}
-</ContentCenter>
-
-<ThemeSwitch absolute />
-<LangSelector absolute />
-
-<style>
-    .btn {
-        margin: 5px 0;
-        display: flex;
-    }
-
-    .flex-col {
-        display: flex;
-        flex-direction: column;
-    }
-</style>
+</SantuPage>
