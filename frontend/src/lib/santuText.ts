@@ -122,12 +122,11 @@ const pl = {
     // "this was not me" link from the new sign-in e-mail
     revokedTitle: 'Wylogowaliśmy Twoje konto',
     revokedLead:
-        'Zakończyliśmy logowania w\u00a0przeglądarkach i\u00a0aplikacjach, czasem trwa to chwilę. Urządzenia połączone kodem trzeba sprawdzić osobno.',
+        'Zakończyliśmy logowania w\u00a0przeglądarkach i\u00a0aplikacjach, czasem trwa to chwilę. Odłączyliśmy też urządzenia połączone kodem.',
     revokedPassword:
         'Teraz zmień hasło. Jeśli to samo hasło masz gdzieś indziej, zmień je także tam.',
-    // the tab and the labels are the ones of the account page
     revokedDevices:
-        'Potem otwórz na stronie konta „Urządzenia”. Rozwiń urządzenie, którego nie znasz, i\u00a0kliknij ikonę obok „Dostęp można odnawiać do”. Jeśli jej nie ma, dostęp sam wygaśnie.',
+        'Potem połącz swoje urządzenia jeszcze raz, na przykład komputer dziecka. Zrobisz to nowym kodem.',
     revokedButton: 'Zaloguj się i\u00a0zmień hasło',
     // return from an external login provider
     signingIn: 'Logowanie…',
@@ -254,11 +253,11 @@ const en: typeof pl = {
     emailBefore: 'Previous address:',
     revokedTitle: 'We signed your account out',
     revokedLead:
-        'We ended the sign-ins in browsers and apps, in some it may take a moment. Devices connected with a code have to be checked separately.',
+        'We ended the sign-ins in browsers and apps, in some it may take a moment. We also disconnected the devices connected with a code.',
     revokedPassword:
         'Change your password now. If you use the same password elsewhere, change it there too.',
     revokedDevices:
-        'Then open “Devices” on your account page. Expand a device you do not recognise and click the icon next to “Access renewable until”. If there is no icon, the access will run out by itself.',
+        'Then connect your own devices again, for example your child’s computer. You will do it with a new code.',
     revokedButton: 'Sign in and change password',
     signingIn: 'Signing in…',
     confirmTitle: 'Confirm the sign-in',

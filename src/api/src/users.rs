@@ -25,6 +25,7 @@ use rauthy_data::entity::continuation_token::ContinuationToken;
 use rauthy_data::entity::devices::DeviceEntity;
 use rauthy_data::entity::email_rate_limit::EmailRateLimit;
 use rauthy_data::entity::groups::Group;
+use rauthy_data::entity::issued_tokens::IssuedToken;
 use rauthy_data::entity::login_locations::LoginLocation;
 use rauthy_data::entity::mfa_mod_token::MfaModToken;
 use rauthy_data::entity::one_time_password::{
@@ -34,6 +35,7 @@ use rauthy_data::entity::password::PasswordPolicy;
 use rauthy_data::entity::pictures::{PICTURE_STORAGE_TYPE, PictureStorage, UserPicture};
 use rauthy_data::entity::pow::PowEntity;
 use rauthy_data::entity::refresh_tokens::RefreshToken;
+use rauthy_data::entity::refresh_tokens_devices::RefreshTokenDevice;
 use rauthy_data::entity::sessions::Session;
 use rauthy_data::entity::theme::ThemeCssFull;
 use rauthy_data::entity::tos::ToS;
@@ -1364,8 +1366,13 @@ async fn user_revoke_handle(
         ));
     }
 
+    // Someone else had access to this account, so devices are always included, no matter what
+    // `access.token_revoke_device_tokens` is set to. The `UserRevoke` must only be deleted after all
+    // of this succeeded, so the link can be used again if anything fails in between.
     Session::invalidate_for_user(&revoke.user_id).await?;
     RefreshToken::invalidate_for_user(&revoke.user_id).await?;
+    RefreshTokenDevice::invalidate_all_for_user(&revoke.user_id).await?;
+    IssuedToken::revoke_for_user(&revoke.user_id, true).await?;
     LoginLocation::delete_for_user(revoke.user_id.clone()).await?;
     logout::execute_backchannel_logout(None, Some(revoke.user_id.clone())).await?;
 
