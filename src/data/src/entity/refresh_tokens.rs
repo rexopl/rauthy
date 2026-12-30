@@ -1,6 +1,5 @@
 use crate::database::DB;
 use crate::entity::issued_tokens::IssuedToken;
-use chrono::Utc;
 use hiqlite::macros::{FromRow, params};
 use rauthy_common::is_hiqlite;
 use rauthy_derive::FromPgRow;
@@ -157,12 +156,11 @@ impl RefreshToken {
     }
 
     pub async fn invalidate_all() -> Result<(), ErrorResponse> {
-        let now = Utc::now().timestamp();
         let sql = "DELETE FROM refresh_tokens";
         if is_hiqlite() {
-            DB::hql().execute(sql, params!(now)).await?;
+            DB::hql().execute(sql, params!()).await?;
         } else {
-            DB::pg_execute(sql, &[&now]).await?;
+            DB::pg_execute(sql, &[]).await?;
         }
 
         Ok(())

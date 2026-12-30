@@ -1871,10 +1871,9 @@ impl User {
     }
 
     #[inline(always)]
-    pub async fn has_otp_enabled(&self) -> bool {
-        OneTimePassword::find_active_for_user(&self.id)
-            .await
-            .is_ok_and(|f| !f.is_empty())
+    pub async fn try_has_otp_enabled(&self) -> Result<bool, ErrorResponse> {
+        let otps = OneTimePassword::find_active_for_user(&self.id).await?;
+        Ok(!otps.is_empty())
     }
 
     #[inline(always)]
@@ -1978,11 +1977,8 @@ impl User {
     /// Checks if this user needs to accept a updated ToS
     #[inline(always)]
     pub async fn needs_tos_update(&self) -> Result<bool, ErrorResponse> {
-        let needs_update = if let Some(latest) = ToS::find_latest().await.expect("TosLatest") {
-            if let Some(accepted) = ToSUserAccept::find_latest(self.id.clone())
-                .await
-                .expect("TosUserAccept")
-            {
+        let needs_update = if let Some(latest) = ToS::find_latest().await? {
+            if let Some(accepted) = ToSUserAccept::find_latest(self.id.clone()).await? {
                 accepted.tos_ts != latest.ts
             } else {
                 true

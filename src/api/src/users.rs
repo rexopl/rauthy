@@ -802,7 +802,7 @@ pub async fn post_user_mfa_token(
 
     if let Some(password) = payload.password {
         if user.has_webauthn_enabled()
-            || (RauthyConfig::get().vars.otp.enable && user.has_otp_enabled().await)
+            || (RauthyConfig::get().vars.otp.enable && user.try_has_otp_enabled().await?)
         {
             return Err(ErrorResponse::new(
                 ErrorResponseType::BadRequest,
@@ -826,7 +826,7 @@ pub async fn post_user_mfa_token(
                 ));
             }
             svc_req.delete().await?;
-        } else if RauthyConfig::get().vars.otp.enable && user.has_otp_enabled().await {
+        } else if RauthyConfig::get().vars.otp.enable && user.try_has_otp_enabled().await? {
             let svc_req = OtpServiceReq::find(code).await?;
             if svc_req.user_id != user.id {
                 return Err(ErrorResponse::new(

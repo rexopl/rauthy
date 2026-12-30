@@ -72,6 +72,19 @@ pub struct ErrorResponse {
     pub message: Cow<'static, str>,
 }
 
+impl ErrorResponse {
+    /// `true` if the database or cache could not answer at all. "No rows found" and constraint
+    /// violations are proper answers and do not count.
+    pub fn is_database_failure(&self) -> bool {
+        matches!(
+            self.error,
+            ErrorResponseType::Connection
+                | ErrorResponseType::Database
+                | ErrorResponseType::DatabaseIo
+        )
+    }
+}
+
 impl Display for ErrorResponse {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(

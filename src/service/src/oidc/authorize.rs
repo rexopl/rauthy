@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::time;
 use tokio::time::Instant;
-use tracing::trace;
+use tracing::{error, trace};
 use zeroize::Zeroize;
 
 // The time taken between a "user does not exists" and a "user needs to provide password".
@@ -72,6 +72,8 @@ pub async fn post_authorize(
 
     let mut user = match user_res {
         Ok(u) => u,
+        // We don't know if the user exists, so this must not count as a wrong login.
+        Err(err) if err.is_database_failure() => return Err(err),
         Err(err) => {
             // The UI does not show the password input form when there is no user yet.
             // To prevent username enumeration, we should not add a login delay if a user does not
@@ -104,9 +106,13 @@ pub async fn post_authorize(
     };
     let inst_user_found = Instant::now();
 
+    // Always looked up right here, even if Webauthn has precedence later on. `user` may come from
+    // the cache, and a database failure must end each login the same way.
+    let has_otp_enabled = user.try_has_otp_enabled().await?;
+
     // If a possibly existing mfa cookie does not match the given email, or the user
     // has webauthn or otp disabled in the meantime, ignore it
-    let has_mfa_cookie = if (user.has_webauthn_enabled() || user.has_otp_enabled().await)
+    let has_mfa_cookie = if (user.has_webauthn_enabled() || has_otp_enabled)
         && let Ok(c) = MfaCookie::parse_validate(&ApiCookie::from_req(req, COOKIE_MFA))
     {
         c.email == user.email
@@ -149,14 +155,21 @@ pub async fn post_authorize(
     if let Some(pwd) = req_data.password {
         *has_password_been_hashed = true;
         if let Err(err) = user.validate_password(pwd.clone()).await {
+            if err.is_database_failure() {
+                // only possible after an expired password has been validated successfully
+                return Err(err);
+            }
+
             let ip = real_ip_from_req(req)?;
             CredStuffDetect::trigger(ip, &user.email, Some(&pwd)).await;
 
             user.last_failed_login = Some(Utc::now().timestamp());
             user.failed_login_attempts = Some(user.failed_login_attempts.unwrap_or_default() + 1);
-            user.save(None).await?;
-
             *user_failed_logins = user.failed_login_attempts;
+            if let Err(err) = user.save(None).await {
+                // The password was wrong, no matter if we can save the attempt.
+                error!(?err, "Error saving the failed login attempt");
+            }
 
             return Err(err);
         }
@@ -196,7 +209,7 @@ pub async fn post_authorize(
     // If we had a Resident Key authentication already, there is no need for another Webauthn
     // request.
     let require_webauthn = !is_rk_authenticated && user.has_webauthn_enabled();
-    let require_otp = !require_webauthn && user.has_otp_enabled().await;
+    let require_otp = !require_webauthn && has_otp_enabled;
     if require_webauthn || require_otp {
         *user_needs_mfa = true;
         session.set_mfa(true).await?;
@@ -260,7 +273,7 @@ pub async fn post_authorize_refresh(
         user.has_webauthn_enabled() && RauthyConfig::get().vars.lifetimes.session_renew_mfa;
     let require_otp = !require_webauthn
         && RauthyConfig::get().vars.lifetimes.session_renew_mfa
-        && user.has_otp_enabled().await;
+        && user.try_has_otp_enabled().await?;
 
     finish_authorize(
         user,

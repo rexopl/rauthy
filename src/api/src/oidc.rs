@@ -151,9 +151,10 @@ pub async fn get_authorize(
     if !force_new_session {
         // we need to check this because a user could deactivate MFA in another browser or
         // be deleted while still having existing mfa cookies somewhere else
+        // This is only a hint for the UI. The login itself checks it again.
         if let Ok(mfa_cooke) = MfaCookie::parse_validate(&ApiCookie::from_req(&req, COOKIE_MFA))
             && let Ok(user) = User::find_by_email(mfa_cooke.email.clone()).await
-            && (user.has_webauthn_enabled() || user.has_otp_enabled().await)
+            && (user.has_webauthn_enabled() || user.try_has_otp_enabled().await.unwrap_or(false))
         {
             action = FrontendAction::MfaLogin(mfa_cooke.email);
         }
@@ -378,6 +379,17 @@ pub async fn post_authorize_handle(
         Ok(auth_step) => map_auth_step(auth_step, &req, NewFederatedUserCreated::No).await,
         Err(err) => {
             warn!("POST /authorize Error: {:?}", err);
+
+            if err.is_database_failure() {
+                // This says nothing about the credentials or if the user exists. It must neither
+                // look like a wrong password, nor be counted as a failed login. The details are
+                // only for the logs.
+                return Err(ErrorResponse::new(
+                    ErrorResponseType::Database,
+                    "The login is currently not possible, please try again later",
+                ));
+            }
+
             // We always must return the exact same error type, no matter what the actual error is,
             // to prevent information enumeration. The only exception is when the user needs to add
             // a passkey to the account while having given the correct credentials. In that case,

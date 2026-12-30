@@ -248,7 +248,11 @@ pub async fn validate_and_refresh_token(
     let ts = match result {
         Ok(ts) => ts,
         Err(err) => {
-            if let Some(source) = pending_refresh {
+            // Keep the token after a database failure, so that the client can try again. The
+            // replacement was never handed out.
+            if let Some(source) = pending_refresh
+                && !err.is_database_failure()
+            {
                 source.delete().await?;
             }
             return Err(err);

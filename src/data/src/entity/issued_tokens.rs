@@ -46,6 +46,7 @@ impl IssuedToken {
     ) -> Result<Self, ErrorResponse> {
         // Even though the chance is tiny, we want to handle PK
         // conflicts here to keep the `jti` somewhat small.
+        let mut retries = 10;
         loop {
             let slf = Self {
                 jti: secure_random_alnum(12),
@@ -55,10 +56,14 @@ impl IssuedToken {
                 exp,
                 revoked: None,
             };
-            if slf.insert().await.is_ok() {
-                return Ok(slf);
-            } else {
-                debug!("Conflicting `jti` generated");
+            match slf.insert().await {
+                Ok(_) => return Ok(slf),
+                // only a constraint violation can be solved with a new `jti`
+                Err(err) if retries > 0 && err.error == ErrorResponseType::BadRequest => {
+                    debug!("Conflicting `jti` generated");
+                    retries -= 1;
+                }
+                Err(err) => return Err(err),
             }
         }
     }
