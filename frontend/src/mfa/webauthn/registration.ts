@@ -1,9 +1,20 @@
+import { errorFromResponse } from '$api/fetch';
 import { arrBufToBase64UrlSafe, base64UrlSafeToArrBuf } from './utils';
 import type { WebauthnRegFinishRequest, WebauthnRegStartRequest } from '$mfa/webauthn/types.ts';
 import { getCsrfToken, promiseTimeout } from '$utils/helpers';
 
 export interface WebauthnRegResult {
     error?: string;
+}
+
+// A whole HTML page or nothing instead of JSON ("too many requests", a proxy while deploying):
+// our own words for it, `undefined` for an answer which can be read.
+async function unreadable(res: Response): Promise<string | undefined> {
+    try {
+        await res.clone().json();
+    } catch {
+        return (await errorFromResponse(res)).message;
+    }
 }
 
 export async function webauthnReg(
@@ -37,6 +48,10 @@ export async function webauthnReg(
         headers,
         body: JSON.stringify(payloadStart),
     });
+    const brokenStart = await unreadable(resStart);
+    if (brokenStart) {
+        return { error: brokenStart };
+    }
     let bodyStart = await resStart.json();
     if ('error' in bodyStart) {
         return {
@@ -116,7 +131,12 @@ export async function webauthnReg(
     });
     if (resFinish.status === 201) {
         return {};
-    } else if (resFinish.status === 406) {
+    }
+    const brokenFinish = await unreadable(resFinish);
+    if (brokenFinish) {
+        return { error: brokenFinish };
+    }
+    if (resFinish.status === 406) {
         let body = await resFinish.json();
         return {
             error: body.error?.message || 'Missing Attestation',

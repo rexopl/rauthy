@@ -36,7 +36,10 @@
         userCode = code;
 
         let res = await fetchGet<SessionResponse>('/auth/v1/oidc/sessioninfo');
-        if (res.body) {
+        if (res.status === 429) {
+            // the login page would not be reachable either
+            err = res.error?.message || '';
+        } else if (res.body) {
             if (res.body.state != 'Auth') {
                 redirectToLogin(`device?code=${code}`);
             }
@@ -65,9 +68,14 @@
         }
         isLoading = true;
 
-        let pow = await fetchSolvePow();
+        let tooMany: undefined | string;
+        let pow = await fetchSolvePow(res => {
+            if (res.status === 429) {
+                tooMany = res.error?.message;
+            }
+        });
         if (!pow) {
-            err = s.genericError;
+            err = tooMany || s.genericError;
             isLoading = false;
             return;
         }
@@ -77,8 +85,8 @@
             device_accepted: deviceAccepted,
         };
         let res = await fetchPost<DeviceVerifyResponse>('/auth/v1/oidc/device/verify', payload);
-        if (res.status === 200) {
-            scopes = res.body?.scopes?.split(' ') || ['openid'];
+        if (res.status === 200 && res.body) {
+            scopes = res.body.scopes?.split(' ') || ['openid'];
         } else if (res.status === 202) {
             isAccepted = true;
             setTimeout(() => {
@@ -86,8 +94,14 @@
             }, 2000);
         } else if (res.status === 204) {
             isDeclined = true;
-        } else if (res.status === 404 || res.error?.message === 'DeviceAuthCode does not exist') {
+        } else if (
+            // a 404 page of a proxy says nothing about the code
+            (res.status === 404 && res.error?.error !== 'HTTP 404') ||
+            res.error?.message === 'DeviceAuthCode does not exist'
+        ) {
             err = s.deviceWrongCode;
+        } else if (res.status === 429) {
+            err = res.error?.message || '';
         } else {
             console.error(res);
             err = s.genericError;
@@ -169,5 +183,8 @@
                 <Button level={2} onclick={() => onSubmit('decline')} {isLoading}>{s.deny}</Button>
             </div>
         {/if}
+    {:else if err}
+        {@render error()}
+        <Button onclick={() => window.location.reload()}>{s.retry}</Button>
     {/if}
 </SantuPage>

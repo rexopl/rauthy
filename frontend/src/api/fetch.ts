@@ -1,4 +1,5 @@
 import { type ErrorResponse } from '$api/types/error';
+import { unreadableMessage } from '$lib5/santuErrors';
 import { getCsrfToken } from '$utils/helpers';
 
 export interface IResponse<T> {
@@ -175,29 +176,52 @@ export async function handleResponse<T>(
 
     if (res.ok) {
         let contentType = res.headers.get('content-type');
-        if (contentType === 'application/json') {
-            resp.body = await res.json();
-            // } else if (contentType === 'application/x-www-form-urlencoded') {
-            //     resp.body = await res.formData();
-        } else {
-            resp.text = await res.text();
+        try {
+            if (contentType === 'application/json') {
+                resp.body = await res.json();
+                // } else if (contentType === 'application/x-www-form-urlencoded') {
+                //     resp.body = await res.formData();
+            } else {
+                resp.text = await res.text();
+            }
+        } catch {
+            // cut off on the way
+            resp.error = unreadableError(res);
         }
     } else if (res.status !== 405) {
-        resp.error = await res.json();
+        resp.error = await errorFromResponse(res);
     }
 
     return resp;
 }
 
+// The body of an error is not always JSON: "too many requests" and "blocked" are whole HTML pages,
+// and a proxy may answer with its own page or with nothing. None of this may throw, or the caller
+// would never stop its spinner.
 export async function errorFromResponse(
     res: Response,
     eventOnError?: boolean,
 ): Promise<ErrorResponse> {
-    let err = await res.json();
     // if (eventOnError) {
     //     useEvents().push('error', ErrorType[err.error], err.message, 5);
     // }
-    return err;
+    try {
+        const err = await res.json();
+        if (err && typeof err === 'object') {
+            return err;
+        }
+    } catch {
+        // no JSON
+    }
+    return unreadableError(res);
+}
+
+function unreadableError(res: Response): ErrorResponse {
+    return {
+        timestamp: Math.floor(Date.now() / 1000),
+        error: res.status === 429 ? 'TooManyRequests' : `HTTP ${res.status}`,
+        message: unreadableMessage(res.status, res.headers),
+    };
 }
 
 export async function uploadFile<T>(

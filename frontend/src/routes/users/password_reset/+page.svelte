@@ -20,6 +20,7 @@
 
     async function onSubmit(form: HTMLFormElement, params: URLSearchParams) {
         isLoading = true;
+        err = '';
 
         let email = params.get('email');
         if (!email) {

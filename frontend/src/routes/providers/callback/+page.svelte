@@ -101,6 +101,12 @@
             return;
         }
 
+        // these two answer with what to do next, which may be cut off or not JSON at all
+        if ((res.status === 200 || res.status === 206) && !res.body) {
+            error = res.error?.message || s.genericError;
+            return;
+        }
+
         if (res.status === 202) {
             // -> all good
             window.location.replace(res.headers.get('location') || '/auth/v1/account');
@@ -147,6 +153,8 @@
             // 406 -> client forces MFA while the user has none
             error = t.authorize.clientForceMfa;
             clientMfaForce = true;
+        } else if (res.status === 429) {
+            error = res.error?.message || '';
         } else {
             error = `HTTP ${res.status}: ${res.error?.message}`;
         }
@@ -157,6 +165,8 @@
             let res = await fetchGet<ToSLatestResponse>('/auth/v1/tos/latest');
             if (res.body) {
                 tos = res.body;
+            } else if (res.status === 429) {
+                error = res.error?.message || '';
             } else if (res.status === 204) {
                 console.error('No ToS exists when the user should update');
             }
@@ -223,9 +233,11 @@
     {:else if error}
         <p class="santu-lead" role="alert">{errorLead}</p>
         <a class="santu-btn" href="/auth/v1/account">{s.signIn}</a>
-        <details>
-            <summary>{s.details}</summary>
-            <p class="santu-hint santu-break">{error}</p>
-        </details>
+        {#if error !== errorLead}
+            <details>
+                <summary>{s.details}</summary>
+                <p class="santu-hint santu-break">{error}</p>
+            </details>
+        {/if}
     {/if}
 </SantuPage>

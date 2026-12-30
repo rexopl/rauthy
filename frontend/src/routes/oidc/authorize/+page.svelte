@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { formatDateFromTs, normalizeClientUri, saveCsrfToken } from '$utils/helpers';
+    import { normalizeClientUri, saveCsrfToken } from '$utils/helpers';
     import Button from '$lib5/button/Button.svelte';
     import WebauthnRequest from '$lib5/WebauthnRequest.svelte';
     import Input from '$lib5/form/Input.svelte';
@@ -16,6 +16,7 @@
         TPL_ATPROTO_ID,
     } from '$utils/constants.js';
     import SantuPage from '$lib5/SantuPage.svelte';
+    import { isTooManyMessage, retryDelay } from '$lib5/santuErrors';
     import { useSantu } from '$lib5/santuText';
     import { useI18n } from '$state/i18n.svelte';
     import Template from '$lib5/Template.svelte';
@@ -94,6 +95,7 @@
     let showReset = $state(false);
     let emailSuccess = $state(false);
     let tooManyRequests = $state(false);
+    let tooManyTimer: undefined | number;
     let emailAfterSubmit = $state('');
     let isRegOpen = $state(false);
     // `webauthn.passkey_reg_type`: without Resident Keys, the Passkey button can never find one
@@ -206,6 +208,8 @@
             let res = await fetchGet<ToSLatestResponse>('/auth/v1/tos/latest');
             if (res.body) {
                 tos = res.body;
+            } else if (res.status === 429) {
+                err = res.error?.message || '';
             } else if (res.status === 204) {
                 console.error('No ToS exists when the user should update');
             }
@@ -365,6 +369,12 @@
             return;
         }
 
+        // these two answer with what to do next, which may be cut off or not JSON at all
+        if ((res.status === 200 || res.status === 206) && !res.body) {
+            err = s.genericError;
+            return;
+        }
+
         if (res.status === 202) {
             // -> all good
             let loc = res.headers.get('location');
@@ -416,26 +426,11 @@
             clientMfaForce = true;
         } else if (res.status === 429) {
             // 429 -> too many failed logins
-            let nbf = res.headers.get('x-retry-not-before');
-            if (!nbf) {
-                console.error('x-retry-not-before header missing');
-                return;
-            }
-            let notBefore = Number.parseInt(nbf);
-            let nbfDate = formatDateFromTs(notBefore);
-            let diff = notBefore * 1000 - new Date().getTime();
-
-            tooManyRequests = true;
-            err = `${t.authorize.http429} ${nbfDate}`;
-
-            email = '';
-            password = '';
-            needsPassword = false;
-
-            setTimeout(() => {
-                tooManyRequests = false;
-                err = '';
-            }, diff);
+            onTooManyRequests(res.headers, res.error?.message || '');
+        } else if (res.status !== 401) {
+            // every rejected login is a 401 (`post_authorize_handle`), anything else says nothing
+            // about the password
+            err = res.status >= 500 ? s.errorServer : res.error?.message || s.genericError;
         } else if (!needsPassword) {
             // this will happen always if the user does the first try with a password-only account
             // the good thing about this is, that it is a prevention against autofill passwords from the browser
@@ -444,6 +439,27 @@
         } else {
             err = s.badLogin;
         }
+    }
+
+    function onTooManyRequests(headers: Headers, message: string) {
+        err = message;
+
+        // without a known time, nothing would ever unlock the form again
+        const delay = retryDelay(headers);
+        if (!delay) {
+            return;
+        }
+
+        tooManyRequests = true;
+        email = '';
+        password = '';
+        needsPassword = false;
+
+        window.clearTimeout(tooManyTimer);
+        tooManyTimer = window.setTimeout(() => {
+            tooManyRequests = false;
+            err = '';
+        }, delay);
     }
 
     function isProviderAtProto(providerId: string): boolean {
@@ -522,7 +538,7 @@
         } else {
             err = error;
             // The browser found no Resident Key, or the user cancelled. Both look the same here.
-            passkeyDiscoverErr = mfaPurpose === 'Discover' ? error : '';
+            passkeyDiscoverErr = mfaPurpose === 'Discover' && !isTooManyMessage(error) ? error : '';
         }
 
         // If there is any error with the key, the user should start a new login process

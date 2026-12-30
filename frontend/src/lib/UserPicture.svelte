@@ -2,10 +2,9 @@
     import IconUpload from '$icons/IconUpload.svelte';
     import { useI18n } from '$state/i18n.svelte';
     import { genKey, getCsrfToken } from '$utils/helpers';
-    import type { ErrorResponse } from '$api/types/error.ts';
     import IconStop from '$icons/IconStop.svelte';
     import Button from '$lib/button/Button.svelte';
-    import { fetchDelete } from '$api/fetch';
+    import { errorFromResponse, fetchDelete } from '$api/fetch';
     import { usePictureConfig } from '$state/picture_config.svelte';
 
     let {
@@ -130,7 +129,10 @@
         }
 
         let res = await fetchDelete(`/auth/v1/users/${userId}/picture/${pictureId}`);
-        if (res.error) {
+        if (res.status === 429) {
+            // `err` would hide the picture, as if it were deleted
+            errFileSize = res.error?.message || '';
+        } else if (res.error) {
             err = res.error.message;
         } else {
             pictureId = undefined;
@@ -175,9 +177,11 @@
                     refDel?.focus();
                 }, 100);
             } else {
-                let error: ErrorResponse = await res.json();
+                let error = await errorFromResponse(res);
                 if (res.status === 406) {
                     err = 'File too big: ' + error.message;
+                } else if (res.status === 429) {
+                    errFileSize = error.message;
                 } else {
                     err = error.message || 'Upload Error';
                 }

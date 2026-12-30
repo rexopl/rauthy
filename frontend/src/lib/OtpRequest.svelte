@@ -17,6 +17,7 @@
     import type { OtpResponse } from '$api/types/otp';
     import InputOtp from './form/InputOtp.svelte';
     import Modal from './Modal.svelte';
+    import { isTooManyMessage } from './santuErrors';
 
     let {
         activeOtps,
@@ -43,6 +44,9 @@
     let otpFinishRes: undefined | OtpAuthFinishResult = $state();
 
     let requestCoolDown: boolean = $state(false);
+    let resendErr: undefined | string = $state();
+    // the page shows it too, but only after the modal has closed
+    let tooMany = $derived([otpFinishRes?.error, resendErr].find(isTooManyMessage));
 
     let showModal = $state(false);
     let closeModal: undefined | (() => void) = $state();
@@ -117,7 +121,9 @@
 
     async function onRequestNewOtp() {
         if (otpStartRes && otpStartRes.data && !requestCoolDown) {
+            resendErr = undefined;
             let res = await otpAuthResend(otpStartRes.data.code);
+            resendErr = res.error;
             if (!res.error) {
                 requestCoolDown = true;
                 setTimeout(() => {
@@ -194,13 +200,13 @@
                         </div>
                     </Form>
                 </div>
+                {#if tooMany}
+                    <div class="err" role="alert">{tooMany}</div>
+                {/if}
                 {#if otpTimeoutSecs && otpTimeoutSecs > 0}
                     <div class="spacing">
                         {t.mfa.otp.sessionExpiresIn}
-                        <span>
-                            {otpTimeoutSecs}
-                            {t.common.seconds}
-                        </span>
+                        <span>{otpTimeoutSecs}&nbsp;s</span>
                     </div>
                 {/if}
             {/if}

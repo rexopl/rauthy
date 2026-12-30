@@ -7,6 +7,8 @@
     import { IS_DEV, TPL_PASSWORD_RESET } from '$utils/constants';
     import { useI18n } from '$state/i18n.svelte';
     import SantuPage from '$lib5/SantuPage.svelte';
+    import { isTooManyMessage } from '$lib5/santuErrors';
+    import { errorFromResponse } from '$api/fetch';
     import { policyHint, useSantu } from '$lib5/santuText';
     import type { PasswordResetTemplate } from '$api/templates/PasswordReset';
     import Template from '$lib5/Template.svelte';
@@ -123,7 +125,9 @@
         if (res.error) {
             console.log(res.error.toLowerCase());
             // Either completely missing attestation or no matching requirements.
-            if (res.error.toLowerCase().includes('missing attestation')) {
+            if (isTooManyMessage(res.error)) {
+                err = res.error;
+            } else if (res.error.toLowerCase().includes('missing attestation')) {
                 err = t.account.passkeys.missingAttestation;
             } else {
                 err = `${t.mfa.errorReg} - ${res.error}`;
@@ -184,8 +188,7 @@
             redirectUri = res.headers.get('location') || '/auth/v1/account';
             success = true;
         } else {
-            const body = await res.json();
-            err = body.message;
+            err = (await errorFromResponse(res)).message;
         }
 
         isLoading = false;

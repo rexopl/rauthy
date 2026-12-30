@@ -7,6 +7,7 @@
     import { onMount } from 'svelte';
     import { CLIENT_ID, REDIRECT_URI_SUCCESS, REDIRECT_URI_SUCCESS_ACC } from '$utils/constants.js';
     import { useParam } from '$state/param.svelte';
+    import { errorFromResponse } from '$api/fetch';
 
     let err = $state('');
 
@@ -36,6 +37,11 @@
             },
             body: data,
         });
+        // a whole HTML page instead of JSON
+        if (resToken.status === 429) {
+            err = (await errorFromResponse(resToken)).message;
+            return;
+        }
         let body = await resToken.json();
         if (body.error) {
             err = body.error.toString();
@@ -55,6 +61,10 @@
                     Authorization: `Bearer ${body.access_token}`,
                 },
             });
+            if (resXsrf.status === 429) {
+                err = (await errorFromResponse(resXsrf)).message;
+                return;
+            }
             let info = await resXsrf.json();
             if (info.csrf_token) {
                 saveCsrfToken(info.csrf_token);

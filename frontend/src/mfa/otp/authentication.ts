@@ -58,7 +58,7 @@ export async function otpAuthFinish(code: string, otpCode: string): Promise<OtpA
         otp_code: otpCode,
     };
     let res = await fetchPost<OtpAdditionalData>(`/auth/v1/users/otp_finish`, payloadFinish);
-    if (res.status === 202 || res.status === 206) {
+    if ((res.status === 202 || res.status === 206) && !res.error) {
         return {
             data: res.body,
         };

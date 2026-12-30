@@ -27,6 +27,8 @@
     import OtpRequest from '$lib5/OtpRequest.svelte';
     import InputOtp from '$lib5/form/InputOtp.svelte';
     import IconCheck from '$icons/IconCheck.svelte';
+    import { isTooManyMessage } from '$lib5/santuErrors';
+    import { useSantu } from '$lib5/santuText';
     import PasskeyTypeSelect from '$lib/PasskeyTypeSelect.svelte';
 
     let { user = $bindable() }: { user: UserResponse } = $props();
@@ -34,6 +36,7 @@
     const isWebauthnSupported = 'credentials' in navigator;
 
     let t = useI18n();
+    let s = useSantu();
     let session = useSession('account');
     let userId = $derived(session.get()?.user_id);
 
@@ -191,7 +194,9 @@
         if (res.error) {
             console.log(res.error.toLowerCase());
             // Either completely missing attestation or no matching requirements.
-            if (res.error.toLowerCase().includes('missing attestation')) {
+            if (isTooManyMessage(res.error)) {
+                msg = res.error;
+            } else if (res.error.toLowerCase().includes('missing attestation')) {
                 msg = t.account.passkeys.missingAttestation;
             } else {
                 msg = `${t.mfa.errorReg} - ${res.error}`;
@@ -222,6 +227,7 @@
             await fetchPasskeys();
             await fetchUser();
         } else {
+            err = true;
             msg = res.error?.message || 'Error';
         }
     }
@@ -308,7 +314,9 @@
             otpName = '';
         } else {
             err = true;
-            msg = `${t.mfa.errorReg} - ${res.error}`;
+            msg = isTooManyMessage(res.error)
+                ? res.error || ''
+                : `${t.mfa.errorReg} - ${res.error}`;
         }
     }
 
@@ -383,6 +391,8 @@
     }
 
     async function fetchMfaToken(payload: UserMfaTokenRequest) {
+        pwdErr = '';
+        resetMsgErr();
         let res = await fetchPost<MfaModTokenResponse>(
             `/auth/v1/users/${user.id}/mfa_token`,
             payload,
@@ -406,7 +416,23 @@
                 showOtpInput = true;
             }
         } else {
-            pwdErr = t.mfa.passwordInvalid;
+            // a wrong password is a 400, anything else is about something else
+            let text = s.genericError;
+            if (res.status === 400 && payload.password) {
+                text = t.mfa.passwordInvalid;
+            } else if (res.status === 429) {
+                text = res.error?.message || text;
+            } else if (res.status >= 500) {
+                text = s.errorServer;
+            }
+
+            if (showModal) {
+                pwdErr = text;
+            } else {
+                // after the passkey or the email code the modal is closed already
+                err = true;
+                msg = text;
+            }
         }
     }
 
@@ -493,8 +519,7 @@
             <div>
                 {t.account.canModifyFor}
                 <span class="timeLeft">
-                    {mfaModSecs}
-                    {t.common.seconds}
+                    {mfaModSecs}&nbsp;s
                 </span>
             </div>
             <Button ariaLabel={t.common.refresh} invisible onclick={mfaTokenRefresh}>

@@ -172,6 +172,8 @@
             tos = res.body;
         } else if (res.status === 204) {
             noTosExists = true;
+        } else if (res.status === 429) {
+            err = res.error?.message || '';
         }
     }
 
@@ -248,7 +250,9 @@
         const res = await fetchPost(action, values);
         if (res.error) {
             let error = res.error.message || 'Error';
-            if (error.includes('UNIQUE constraint')) {
+            if (res.status === 429) {
+                err = error;
+            } else if (error.includes('UNIQUE constraint')) {
                 if (error.includes('email')) {
                     err = t.register.alreadyRegisteredEmail;
                 } else {

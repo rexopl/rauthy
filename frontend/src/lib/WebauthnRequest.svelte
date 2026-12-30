@@ -2,6 +2,7 @@
     import Loading from '$lib5/Loading.svelte';
     import { webauthnAuth, type WebauthnAuthResult } from '$mfa/webauthn/authentication';
     import { useI18n } from '$state/i18n.svelte.js';
+    import { useSantu } from '$lib5/santuText';
     import type { WebauthnAdditionalData } from '$mfa/webauthn/types.ts';
     import { onMount } from 'svelte';
     import type { MfaPurpose } from '$api/types/mfa';
@@ -19,6 +20,7 @@
     } = $props();
 
     let t = useI18n();
+    let s = useSantu();
 
     let webauthnRes: undefined | WebauthnAuthResult = $state();
 
@@ -52,6 +54,9 @@
                     <div class="contentHeader">
                         {t.authorize.expectingPasskey}
                     </div>
+                    {#if !webauthnRes}
+                        <div>{s.passkeyWindow}</div>
+                    {/if}
                 </div>
 
                 <div class="contentRow">

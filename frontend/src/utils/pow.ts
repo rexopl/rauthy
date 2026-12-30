@@ -1,6 +1,9 @@
-import { fetchPost } from '$api/fetch';
+import { fetchPost, type IResponse } from '$api/fetch';
 
-export async function fetchSolvePow(): Promise<string | undefined> {
+// `onError` is for callers which have no request of their own afterwards to report the problem.
+export async function fetchSolvePow(
+    onError?: (res: IResponse<string>) => void,
+): Promise<string | undefined> {
     // spawn the worker in advance so it can async load the wasm already
     let worker = new Worker(new URL('../workers/pow.ts', import.meta.url));
 
@@ -19,5 +22,6 @@ export async function fetchSolvePow(): Promise<string | undefined> {
         });
     } else {
         console.error(res.error);
+        onError?.(res);
     }
 }

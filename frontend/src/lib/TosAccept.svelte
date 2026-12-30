@@ -46,6 +46,8 @@
     );
 
     let tosRead = $state(false);
+    // too many attempts: the modal stays open, so it can be tried again later
+    let tooMany = $state('');
 
     onMount(() => {
         return clearInterval(i);
@@ -80,7 +82,12 @@
                 accept_code: tosAcceptCode,
                 tos_ts: tos.ts,
             };
+            tooMany = '';
             let res = await fetchPost<undefined>('/auth/v1/tos/accept', payload);
+            if (res.status === 429) {
+                tooMany = res.error?.message || '';
+                return;
+            }
             if (res.error) {
                 onCancel();
                 return;
@@ -107,9 +114,12 @@
             accept_code: tosAcceptCode,
             tos_ts: tos.ts,
         };
+        tooMany = '';
         let res = await fetchPost<undefined>('/auth/v1/tos/deny', payload);
 
-        if (res.error) {
+        if (res.status === 429) {
+            tooMany = res.error?.message || '';
+        } else if (res.error) {
             // this should never happen because of our pre-checks
             tos.opt_until = undefined;
             onCancel();
@@ -123,13 +133,23 @@
 {#if tos}
     <Modal bind:showModal bind:closeModal strict>
         <h1>{t.tos.tos}</h1>
-        <div bind:this={refToS} class="tosContent html-render" onscrollend={onScrollEndToS}>
+        <!-- the message needs room too, else the buttons would leave a small screen -->
+        <div
+            bind:this={refToS}
+            class="tosContent html-render"
+            style:max-height={tooMany ? 'min(62dvh, 40rem)' : undefined}
+            onscrollend={onScrollEndToS}
+        >
             {#if tos.is_html}
                 <MarkdownRenderer markdown={tos.content} />
             {:else}
                 {tos.content}
             {/if}
         </div>
+
+        {#if tooMany}
+            <div class="santu-err" role="alert" style:margin-bottom="0.75rem">{tooMany}</div>
+        {/if}
 
         <div class="flex gap-05">
             <Button ariaLabel={t.common.accept} onclick={onAccept} isDisabled={!tosRead}>

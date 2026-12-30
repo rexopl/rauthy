@@ -18,10 +18,15 @@ export async function execProviderLogin(payload: ProviderLoginRequest) {
     payload.pkce_challenge = pkce.challenge;
     localStorage.setItem(PKCE_VERIFIER_UPSTREAM, pkce.verifier);
 
-    let pow = await fetchSolvePow();
+    let tooMany: undefined | string;
+    let pow = await fetchSolvePow(res => {
+        if (res.status === 429) {
+            tooMany = res.error?.message;
+        }
+    });
     if (!pow) {
         console.error('Error generating PoW - are you in a secure browser context?');
-        return;
+        return tooMany;
     }
     payload.pow = pow;
 
