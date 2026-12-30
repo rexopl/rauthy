@@ -80,22 +80,40 @@ impl RefreshTokenDevice {
     }
 
     pub async fn invalidate_all() -> Result<(), ErrorResponse> {
-        let sql = "DELETE FROM refresh_tokens_devices";
+        let sql_tokens = "DELETE FROM refresh_tokens_devices";
+        let sql_upd = "UPDATE devices SET refresh_exp = null WHERE refresh_exp IS NOT NULL";
+
         if is_hiqlite() {
-            DB::hql().execute(sql, params!()).await?;
+            let txn = vec![(sql_upd, params!()), (sql_tokens, params!())];
+            for res in DB::hql().txn(txn).await? {
+                res?;
+            }
         } else {
-            DB::pg_execute(sql, &[]).await?;
+            let mut cl = DB::pg().await?;
+            let txn = cl.transaction().await?;
+            DB::pg_txn_append(&txn, sql_upd, &[]).await?;
+            DB::pg_txn_append(&txn, sql_tokens, &[]).await?;
+            txn.commit().await?;
         }
 
         Ok(())
     }
 
     pub async fn invalidate_all_for_user(user_id: &str) -> Result<(), ErrorResponse> {
-        let sql = "DELETE FROM refresh_tokens_devices WHERE user_id = $1";
+        let sql_tokens = "DELETE FROM refresh_tokens_devices WHERE user_id = $1";
+        let sql_upd = "UPDATE devices SET refresh_exp = null WHERE user_id = $1";
+
         if is_hiqlite() {
-            DB::hql().execute(sql, params!(user_id)).await?;
+            let txn = vec![(sql_upd, params!(user_id)), (sql_tokens, params!(user_id))];
+            for res in DB::hql().txn(txn).await? {
+                res?;
+            }
         } else {
-            DB::pg_execute(sql, &[&user_id]).await?;
+            let mut cl = DB::pg().await?;
+            let txn = cl.transaction().await?;
+            DB::pg_txn_append(&txn, sql_upd, &[&user_id]).await?;
+            DB::pg_txn_append(&txn, sql_tokens, &[&user_id]).await?;
+            txn.commit().await?;
         }
 
         Ok(())

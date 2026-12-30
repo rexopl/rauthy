@@ -1119,9 +1119,10 @@ pub async fn put_user_device_name(
     Ok(HttpResponse::Ok().finish())
 }
 
-/// DELETE all existing refresh tokens for a user device
+/// DELETE all existing refresh tokens for a user device and revoke its issued access tokens
 ///
-/// This does NOT revoke already existing access tokens, since they are stateless!
+/// Clients that validate access tokens via public keys only, will accept already existing ones until
+/// they expire, since they are stateless!
 #[utoipa::path(
     delete,
     path = "/users/{id}/devices",

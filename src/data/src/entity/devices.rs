@@ -1,4 +1,5 @@
 use crate::database::{Cache, DB};
+use crate::entity::issued_tokens::IssuedToken;
 use chrono::{DateTime, Utc};
 use hiqlite::macros::params;
 use rauthy_api_types::users::DeviceResponse;
@@ -88,6 +89,36 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#;
         Ok(res)
     }
 
+    /// Finds the device an older refresh token without a `device_id` was originally issued to.
+    ///
+    /// The `auth_time` never changes during a refresh and for a device, it is the moment it was
+    /// linked. Returns `None` if there is not exactly one match.
+    pub async fn find_by_auth_time(
+        user_id: &str,
+        client_id: &str,
+        auth_time: i64,
+    ) -> Result<Option<Self>, ErrorResponse> {
+        let sql = r#"
+SELECT * FROM devices
+WHERE user_id = $1 AND client_id = $2 AND created >= $3 AND created <= $4"#;
+        // The device is always created first, and the tokens are issued right afterwards.
+        let created_min = auth_time - 2;
+
+        let mut devices: Vec<Self> = if is_hiqlite() {
+            DB::hql()
+                .query_as(sql, params!(user_id, client_id, created_min, auth_time))
+                .await?
+        } else {
+            DB::pg_query(sql, &[&user_id, &client_id, &created_min, &auth_time], 0).await?
+        };
+
+        if devices.len() == 1 {
+            Ok(devices.pop())
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Deletes all devices where access and refresh token expirations are in the past
     pub async fn delete_expired() -> Result<(), ErrorResponse> {
         let exp = Utc::now()
@@ -120,14 +151,15 @@ WHERE access_exp < $1 AND (refresh_exp < $1 OR refresh_exp is null)"#;
         Ok(())
     }
 
+    /// Deletes all refresh tokens of this device and revokes its already issued access tokens.
     pub async fn delete_refresh_tokens(device_id: &str) -> Result<(), ErrorResponse> {
         let sql_tokens = "DELETE FROM refresh_tokens_devices WHERE device_id = $1";
         let sql_upd = "UPDATE devices SET refresh_exp = null WHERE id = $1";
 
         if is_hiqlite() {
             let mut txn = Vec::with_capacity(2);
-            txn.push((sql_tokens, params!(device_id)));
             txn.push((sql_upd, params!(device_id)));
+            txn.push((sql_tokens, params!(device_id)));
 
             for res in DB::hql().txn(txn).await? {
                 res?;
@@ -136,12 +168,40 @@ WHERE access_exp < $1 AND (refresh_exp < $1 OR refresh_exp is null)"#;
             let mut cl = DB::pg().await?;
             let txn = cl.transaction().await?;
 
-            DB::pg_txn_append(&txn, sql_tokens, &[&device_id]).await?;
+            // The update locks the device first, so a parallel refresh is either deleted right here
+            // or fails in `Self::update_exp()`.
             DB::pg_txn_append(&txn, sql_upd, &[&device_id]).await?;
+            DB::pg_txn_append(&txn, sql_tokens, &[&device_id]).await?;
             txn.commit().await?;
         }
 
+        // Must come last. A refresh running in parallel cannot issue anything new afterwards.
+        IssuedToken::revoke_for_device(device_id).await?;
+
         Ok(())
+    }
+
+    /// Updates the expirations after a token rotation. Returns `false` without changing anything,
+    /// if the device does not exist anymore or its renewal has been revoked in the meantime.
+    pub async fn update_exp(
+        device_id: &str,
+        access_exp: i64,
+        refresh_exp: Option<i64>,
+    ) -> Result<bool, ErrorResponse> {
+        let sql = r#"
+UPDATE devices
+SET access_exp = $1, refresh_exp = $2
+WHERE id = $3 AND refresh_exp IS NOT NULL"#;
+
+        let rows_affected = if is_hiqlite() {
+            DB::hql()
+                .execute(sql, params!(access_exp, refresh_exp, device_id))
+                .await?
+        } else {
+            DB::pg_execute(sql, &[&access_exp, &refresh_exp, &device_id]).await?
+        };
+
+        Ok(rows_affected > 0)
     }
 
     pub async fn update_name(

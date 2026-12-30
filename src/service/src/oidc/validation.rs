@@ -7,6 +7,7 @@ use chrono::Utc;
 use rauthy_api_types::oidc::GrantType;
 use rauthy_common::constants::REFRESH_TOKEN_VALIDATION_LEN;
 use rauthy_data::entity::clients::Client;
+use rauthy_data::entity::devices::DeviceEntity;
 use rauthy_data::entity::dpop_proof::DPoPProof;
 use rauthy_data::entity::refresh_tokens::RefreshToken;
 use rauthy_data::entity::refresh_tokens_devices::RefreshTokenDevice;
@@ -139,7 +140,7 @@ pub async fn validate_and_refresh_token(
     client.validate_user_groups(&user)?;
 
     let now_plus_skew = Utc::now().add(clock_skew_secs).timestamp();
-    let (rt_scope, session_id, pending_refresh) = if let Some(device_id) = &claims.common.did {
+    let (rt_scope, session_id, did, pending_refresh) = if let Some(device_id) = &claims.common.did {
         let rt = RefreshTokenDevice::find_delete(validation_str)
             .await
             .map_err(|mut err| {
@@ -168,7 +169,7 @@ pub async fn validate_and_refresh_token(
             ));
         }
 
-        (rt.scope, None, None)
+        (rt.scope, None, Some(rt.device_id), None)
     } else {
         let mut rt = RefreshToken::find_opt(validation_str)
             .await?
@@ -194,10 +195,22 @@ pub async fn validate_and_refresh_token(
             ));
         }
 
+        // Refreshed device tokens did not contain the `device_id` in the past.
+        // Link them to their device again, if it can be found.
+        let did = if rt.session_id.is_none()
+            && let Some(auth_time) = claims.auth_time
+        {
+            DeviceEntity::find_by_auth_time(&user.id, &client.id, auth_time)
+                .await?
+                .map(|device| device.id)
+        } else {
+            None
+        };
+
         let session_id = rt.session_id.clone().map(SessionId);
         let scope = rt.scope.take();
         let pending = session_id.as_ref().map(|_| rt);
-        (scope, session_id, pending)
+        (scope, session_id, did, pending)
     };
 
     // at this point, everything has been validated -> we can issue a new TokenSet safely
@@ -229,8 +242,7 @@ pub async fn validate_and_refresh_token(
         // audience binding; a refresh can never widen it
         claims.resource.map(String::from),
         AuthCodeFlow::No,
-        // TODO I guess we need to provide the ID if this is a refresh from a device flow?
-        DeviceCodeFlow::No,
+        did.clone().map_or(DeviceCodeFlow::No, DeviceCodeFlow::Yes),
     )
     .await;
     let ts = match result {
@@ -255,6 +267,21 @@ pub async fn validate_and_refresh_token(
             })?;
         // Keep the source until its replacement exists, so logout fences publication.
         source.finish_rotation(replacement_id).await?;
+    }
+    if let Some(device_id) = did {
+        let access_exp = Utc::now().timestamp() + ts.expires_in as i64;
+        let refresh_exp = ts.refresh_token.is_some().then(|| {
+            let lifetime = RauthyConfig::get().vars.device_grant.refresh_token_lifetime;
+            access_exp + lifetime.as_secs() as i64
+        });
+        if !DeviceEntity::update_exp(&device_id, access_exp, refresh_exp).await? {
+            // The device was revoked before or during this refresh -> the new tokens must go as well.
+            DeviceEntity::delete_refresh_tokens(&device_id).await?;
+            return Err(ErrorResponse::new(
+                ErrorResponseType::NotFound,
+                "Device Refresh Token not found",
+            ));
+        }
     }
 
     if RauthyConfig::get().vars.events.generate_token_issued {
