@@ -4,7 +4,7 @@
     import { genKey, getCsrfToken } from '$utils/helpers';
     import IconStop from '$icons/IconStop.svelte';
     import Button from '$lib/button/Button.svelte';
-    import { errorFromResponse, fetchDelete } from '$api/fetch';
+    import { errorFromResponse, fetchDelete, send } from '$api/fetch';
     import { usePictureConfig } from '$state/picture_config.svelte';
 
     let {
@@ -129,7 +129,7 @@
         }
 
         let res = await fetchDelete(`/auth/v1/users/${userId}/picture/${pictureId}`);
-        if (res.status === 429) {
+        if (res.status === 429 || !res.status) {
             // `err` would hide the picture, as if it were deleted
             errFileSize = res.error?.message || '';
         } else if (res.error) {
@@ -163,7 +163,7 @@
 
             let fd = new FormData();
             fd.append(file.name, file);
-            let res = await fetch(url, {
+            let res = await send(url, {
                 method: 'PUT',
                 headers: {
                     'x-csrf-token': getCsrfToken(),
@@ -180,7 +180,7 @@
                 let error = await errorFromResponse(res);
                 if (res.status === 406) {
                     err = 'File too big: ' + error.message;
-                } else if (res.status === 429) {
+                } else if (res.status === 429 || !res.status) {
                     errFileSize = error.message;
                 } else {
                     err = error.message || 'Upload Error';

@@ -7,7 +7,7 @@
     import { onMount } from 'svelte';
     import { CLIENT_ID, REDIRECT_URI_SUCCESS, REDIRECT_URI_SUCCESS_ACC } from '$utils/constants.js';
     import { useParam } from '$state/param.svelte';
-    import { errorFromResponse } from '$api/fetch';
+    import { errorFromResponse, send } from '$api/fetch';
 
     let err = $state('');
 
@@ -29,7 +29,7 @@
         data.append('code_verifier', getVerifierFromStorage());
 
         // get and save the tokens
-        let resToken = await fetch('/auth/v1/oidc/token', {
+        let resToken = await send('/auth/v1/oidc/token', {
             method: 'POST',
             headers: {
                 'Content-type': 'application/x-www-form-urlencoded',
@@ -37,8 +37,8 @@
             },
             body: data,
         });
-        // a whole HTML page instead of JSON
-        if (resToken.status === 429) {
+        // a whole HTML page or nothing instead of JSON
+        if (resToken.status === 429 || !resToken.status) {
             err = (await errorFromResponse(resToken)).message;
             return;
         }
@@ -53,7 +53,7 @@
             //     saveIdToken(body.id_token);
             // }
 
-            let resXsrf = await fetch('/auth/v1/oidc/sessioninfo/xsrf', {
+            let resXsrf = await send('/auth/v1/oidc/sessioninfo/xsrf', {
                 method: 'GET',
                 headers: {
                     'Content-Type': 'application/json',
@@ -61,7 +61,7 @@
                     Authorization: `Bearer ${body.access_token}`,
                 },
             });
-            if (resXsrf.status === 429) {
+            if (resXsrf.status === 429 || !resXsrf.status) {
                 err = (await errorFromResponse(resXsrf)).message;
                 return;
             }

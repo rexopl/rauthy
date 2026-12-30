@@ -172,7 +172,7 @@
             tos = res.body;
         } else if (res.status === 204) {
             noTosExists = true;
-        } else if (res.status === 429) {
+        } else if (res.status === 429 || !res.status) {
             err = res.error?.message || '';
         }
     }
@@ -250,7 +250,7 @@
         const res = await fetchPost(action, values);
         if (res.error) {
             let error = res.error.message || 'Error';
-            if (res.status === 429) {
+            if (res.status === 429 || !res.status) {
                 err = error;
             } else if (error.includes('UNIQUE constraint')) {
                 if (error.includes('email')) {

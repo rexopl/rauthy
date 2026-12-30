@@ -1,9 +1,12 @@
 // What to say when the server answers an error without JSON, most of all after too many attempts
-// (HTTP 429), which is a whole HTML page. Worded like templates/error/429.html.
+// (HTTP 429), which is a whole HTML page, or when there is no answer at all. The first one is
+// worded like templates/error/429.html.
 // No imports: `api/fetch.ts` uses it, and that one is loaded by plain node tests.
 
 const TOO_MANY_PL = 'Za dużo prób. Spróbuj ponownie';
 const TOO_MANY_EN = 'Too many attempts. Try again';
+const OFFLINE_PL = 'Brak połączenia. Sprawdź internet i spróbuj ponownie.';
+const OFFLINE_EN = 'No connection. Check your internet and try again.';
 
 // the largest delay `setTimeout` understands
 const MAX_DELAY = 2 ** 31 - 1;
@@ -58,6 +61,21 @@ export function tooManyMessage(headers: Headers, now = new Date()): string {
 // for the places which only get the text of an error
 export function isTooManyMessage(message: string | undefined): boolean {
     return !!message && (message.startsWith(TOO_MANY_PL) || message.startsWith(TOO_MANY_EN));
+}
+
+// for a request which got no answer at all
+export function offlineMessage(): string {
+    return isPl() ? OFFLINE_PL : OFFLINE_EN;
+}
+
+export function isOfflineMessage(message: string | undefined): boolean {
+    return message === OFFLINE_PL || message === OFFLINE_EN;
+}
+
+export function passkeyNotAddedMessage(): string {
+    return isPl()
+        ? 'Nie udało się dodać klucza dostępu. Spróbuj ponownie.'
+        : 'The passkey could not be added. Try again.';
 }
 
 // The message for an error without a readable body. Never the body itself, it may be a whole page.

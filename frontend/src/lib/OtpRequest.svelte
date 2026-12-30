@@ -1,6 +1,6 @@
 <script lang="ts">
     import { useI18n } from '$state/i18n.svelte';
-    import { onMount } from 'svelte';
+    import { onDestroy, onMount } from 'svelte';
     import Loading from './Loading.svelte';
     import type { MfaPurpose } from '$api/types/mfa';
     import type {
@@ -17,7 +17,7 @@
     import type { OtpResponse } from '$api/types/otp';
     import InputOtp from './form/InputOtp.svelte';
     import Modal from './Modal.svelte';
-    import { isTooManyMessage } from './santuErrors';
+    import { isOfflineMessage, isTooManyMessage } from './santuErrors';
 
     let {
         activeOtps,
@@ -45,8 +45,10 @@
 
     let requestCoolDown: boolean = $state(false);
     let resendErr: undefined | string = $state();
-    // the page shows it too, but only after the modal has closed
-    let tooMany = $derived([otpFinishRes?.error, resendErr].find(isTooManyMessage));
+    // the page shows it too, but only after the modal has closed, a failed resend not at all
+    let modalErr = $derived(
+        [otpFinishRes?.error, resendErr].find(e => isTooManyMessage(e) || isOfflineMessage(e)),
+    );
 
     let showModal = $state(false);
     let closeModal: undefined | (() => void) = $state();
@@ -56,10 +58,42 @@
         }
         otpStartRes = undefined;
         showModal = false;
-        clearInterval(interval);
-        interval = undefined;
+        stopCountdown();
+        clearTimeout(errorTimer);
         onError(t.mfa.requestCanceled);
     };
+
+    // The parent removes this component after an error or a success. A timer which lives on would
+    // later replace the message on the page with "the code has expired".
+    let destroyed = false;
+    let interval: number | undefined;
+    let errorTimer: number | undefined;
+    let coolDownTimer: number | undefined;
+
+    onDestroy(() => {
+        destroyed = true;
+        stopCountdown();
+        clearTimeout(errorTimer);
+        clearTimeout(coolDownTimer);
+    });
+
+    function startCountdown() {
+        stopCountdown();
+        interval = window.setInterval(calcTimeoutSecs, 1000);
+        // may stop it right away
+        calcTimeoutSecs();
+    }
+
+    function stopCountdown() {
+        clearInterval(interval);
+        interval = undefined;
+    }
+
+    // the modal shows the error for a moment before the page takes over
+    function reportLater(error: string) {
+        clearTimeout(errorTimer);
+        errorTimer = window.setTimeout(() => onError(error), 3000);
+    }
 
     // todo: The current implementation only allows one kind of OTP to be active, and the only kind is email.
     // Since we could have multiple OTPs in the future, we should the allow users to select which OTP they want to use.
@@ -71,24 +105,16 @@
             otpId = activeOtps[0].id.toString();
         }
         otpStartRes = await otpAuthStart(otpId, purpose);
-        if (otpStartRes.data) {
-            if (interval) {
-                clearInterval(interval);
-            }
+        if (otpStartRes.data && !destroyed) {
             showModal = true;
-            calcTimeoutSecs();
-            interval = window.setInterval(() => {
-                calcTimeoutSecs();
-            }, 1000);
+            startCountdown();
         }
     });
 
     $effect(() => {
         if (otpStartRes) {
             if (otpStartRes.error) {
-                setTimeout(() => {
-                    onError(otpStartRes?.error || 'OTP Error');
-                }, 3000);
+                reportLater(otpStartRes.error);
             }
         }
     });
@@ -96,9 +122,10 @@
     $effect(() => {
         if (otpFinishRes) {
             if (otpFinishRes.error) {
-                setTimeout(() => {
-                    onError(otpFinishRes?.error || 'OTP Error');
-                }, 3000);
+                // without a network the modal stays for another try
+                if (!isOfflineMessage(otpFinishRes.error)) {
+                    reportLater(otpFinishRes.error);
+                }
             } else {
                 onSuccess(otpFinishRes.data);
             }
@@ -124,9 +151,10 @@
             resendErr = undefined;
             let res = await otpAuthResend(otpStartRes.data.code);
             resendErr = res.error;
-            if (!res.error) {
+            if (!res.error && !destroyed) {
                 requestCoolDown = true;
-                setTimeout(() => {
+                clearTimeout(coolDownTimer);
+                coolDownTimer = window.setTimeout(() => {
                     requestCoolDown = false;
                 }, 6000);
             }
@@ -136,12 +164,19 @@
     async function onLoginOtpSubmit(form?: HTMLFormElement, params?: URLSearchParams) {
         let otpCode = otpValue.replace(' ', '');
         if (otpStartRes && otpStartRes.data && otpCode) {
-            otpFinishRes = await otpAuthFinish(otpStartRes.data.code, otpCode);
+            // the server drops the code with the first try which reaches it, right or wrong
+            stopCountdown();
+            clearTimeout(errorTimer);
+            const res = await otpAuthFinish(otpStartRes.data.code, otpCode);
+            otpFinishRes = res;
+            // without a network the code still counts
+            if (isOfflineMessage(res.error) && otpStartRes?.data && !destroyed) {
+                startCountdown();
+            }
         }
     }
 
     let otpTimeoutSecs: undefined | number = $state();
-    let interval: number | undefined = $state();
     function calcTimeoutSecs() {
         let timeoutSecs = 0;
         if (otpStartRes?.data) {
@@ -156,8 +191,7 @@
                 otpStartRes.data = undefined;
             }
             showModal = false;
-            clearInterval(interval);
-            interval = undefined;
+            stopCountdown();
             onError(t.mfa.otp.sessionExpired);
         }
     }
@@ -200,8 +234,8 @@
                         </div>
                     </Form>
                 </div>
-                {#if tooMany}
-                    <div class="err" role="alert">{tooMany}</div>
+                {#if modalErr}
+                    <div class="err" role="alert">{modalErr}</div>
                 {/if}
                 {#if otpTimeoutSecs && otpTimeoutSecs > 0}
                     <div class="spacing">

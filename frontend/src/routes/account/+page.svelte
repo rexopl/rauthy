@@ -8,19 +8,24 @@
     import { fetchGet } from '$api/fetch';
     import type { WebIdResponse } from '$api/types/web_id.ts';
     import { useSession } from '$state/session.svelte';
+    import SantuPage from '$lib5/SantuPage.svelte';
+    import Button from '$lib5/button/Button.svelte';
+    import { useSantu } from '$lib5/santuText';
     import type { SessionInfoResponse } from '$api/types/session.ts';
 
     let t = useI18n();
+    let s = useSantu();
     let session = useSession('account');
 
     let user: undefined | UserResponse = $state();
     let webIdData: undefined | WebIdResponse = $state();
     let isReady = $state(false);
+    let err = $state('');
 
     $effect(() => {
-        let s = session.get();
-        if (s) {
-            fetchInfo(s);
+        let info = session.get();
+        if (info) {
+            fetchInfo(info);
         }
     });
 
@@ -34,6 +39,10 @@
 
             if (res[0].body) {
                 user = res[0].body;
+            } else if (!res[0].status) {
+                // the login page would not be reachable either
+                err = res[0].error?.message || '';
+                return;
             } else {
                 redirectToLogin('account');
             }
@@ -64,10 +73,17 @@
     <title>{t?.account.account || 'Account'} {user?.email}</title>
 </svelte:head>
 
-<Main>
-    <ContentCenter>
-        {#if isReady && session && user}
-            <AccMain bind:user bind:webIdData />
-        {/if}
-    </ContentCenter>
-</Main>
+{#if err}
+    <SantuPage title={t.account.account}>
+        <div class="santu-err" role="alert">{err}</div>
+        <Button onclick={() => window.location.reload()}>{s.retry}</Button>
+    </SantuPage>
+{:else}
+    <Main>
+        <ContentCenter>
+            {#if isReady && session && user}
+                <AccMain bind:user bind:webIdData />
+            {/if}
+        </ContentCenter>
+    </Main>
+{/if}

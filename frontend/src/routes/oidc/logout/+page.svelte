@@ -7,10 +7,11 @@
     import Template from '$lib5/Template.svelte';
     import { IS_DEV, TPL_CSRF_TOKEN } from '$utils/constants';
     import { useParam } from '$state/param.svelte';
-    import { formDataFromObj } from '$api/fetch';
+    import { errorFromResponse, formDataFromObj, send } from '$api/fetch';
 
     let s = useSantu();
     let isLoading = $state(false);
+    let err = $state('');
 
     let csrfToken = $state('');
     let logoutData: LogoutParams = $state({
@@ -35,17 +36,24 @@
         window.location.replace('/auth/v1/');
     }
 
+    // the server only redirects to `post_logout_redirect_uri` together with an `id_token_hint`
+    function isForeignTarget(): boolean {
+        const { id_token_hint, post_logout_redirect_uri: uri } = logoutData;
+        const origin = window.location.origin;
+        return !!id_token_hint && !!uri && new URL(uri, origin).origin !== origin;
+    }
+
     async function handleLogout() {
         isLoading = true;
+        err = '';
         let csrfToken = getCsrfToken();
-        purgeStorage();
 
         let url = '/auth/v1/oidc/logout';
         if (IS_DEV) {
             url = '/auth/v1/dev/logout';
         }
 
-        await fetch(url, {
+        const res = await send(url, {
             method: 'POST',
             headers: {
                 'Content-type': 'application/x-www-form-urlencoded',
@@ -56,8 +64,20 @@
             body: formDataFromObj(logoutData),
         });
 
+        // `fetch` follows the redirect of the answer. To another origin, this fails although the
+        // logout went through, so only without such a target was the server not reached.
+        if (res.type === 'error' && !isForeignTarget()) {
+            // still logged in, the token is kept for another try
+            err = (await errorFromResponse(res)).message;
+            isLoading = false;
+            return;
+        }
+        purgeStorage();
+
         // the fetch should always return a 302 and redirect automatically on success
-        handleCancel();
+        if (res.type !== 'error') {
+            handleCancel();
+        }
     }
 </script>
 
@@ -69,6 +89,10 @@
 
 <SantuPage title={s.logoutTitle}>
     <p class="santu-lead">{s.logoutLead}</p>
+
+    {#if err}
+        <div class="santu-err" role="alert">{err}</div>
+    {/if}
 
     <div class="santu-actions">
         <Button onclick={handleLogout} {isLoading}>{s.logout}</Button>

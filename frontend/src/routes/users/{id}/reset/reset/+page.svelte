@@ -8,7 +8,7 @@
     import { useI18n } from '$state/i18n.svelte';
     import SantuPage from '$lib5/SantuPage.svelte';
     import { isTooManyMessage } from '$lib5/santuErrors';
-    import { errorFromResponse } from '$api/fetch';
+    import { errorFromResponse, send } from '$api/fetch';
     import { policyHint, useSantu } from '$lib5/santuText';
     import type { PasswordResetTemplate } from '$api/templates/PasswordReset';
     import Template from '$lib5/Template.svelte';
@@ -175,7 +175,7 @@
             magic_link_id: tplData.magic_link_id,
             mfa_code: mfaCode,
         };
-        let res = await fetch(`/auth/v1/users/${tplData.user_id}/reset`, {
+        let res = await send(`/auth/v1/users/${tplData.user_id}/reset`, {
             method: 'PUT',
             headers: {
                 'content-type': 'application/json',

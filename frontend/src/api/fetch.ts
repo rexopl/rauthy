@@ -1,5 +1,5 @@
 import { type ErrorResponse } from '$api/types/error';
-import { unreadableMessage } from '$lib5/santuErrors';
+import { offlineMessage, unreadableMessage } from '$lib5/santuErrors';
 import { getCsrfToken } from '$utils/helpers';
 
 export interface IResponse<T> {
@@ -34,6 +34,18 @@ function buildHeaders(
     return headers;
 }
 
+// Without a network `fetch` rejects, which hardly any caller catches: the spinner would turn
+// forever. They get `Response.error()` instead (never `ok`, status 0), which ends up as an `error`
+// like any other. A new request belongs here, not on `fetch` itself.
+export async function send(input: string, init?: RequestInit): Promise<Response> {
+    try {
+        return await fetch(input, init);
+    } catch (e) {
+        console.error(e);
+        return Response.error();
+    }
+}
+
 export async function fetchGet<T>(
     uri: string,
     typ: 'json' | 'form' = 'json',
@@ -56,7 +68,7 @@ export async function fetchPost<T>(
 }
 
 export async function fetchForm(form: HTMLFormElement, body: URLSearchParams) {
-    return await fetch(form.action, {
+    return await send(form.action, {
         method: form.method,
         headers: {
             'content-type': 'application/x-www-form-urlencoded',
@@ -110,7 +122,7 @@ async function fetchWithoutBody<T>(
     typ: 'json' | 'form',
     redirect: 'handle401' | 'noRedirect',
 ): Promise<IResponse<T>> {
-    let res = await fetch(uri, {
+    let res = await send(uri, {
         method,
         headers: buildHeaders(method, typ),
         redirect: 'manual',
@@ -132,7 +144,7 @@ async function fetchWithBody<T>(
         body = formDataFromObj(payload);
     }
 
-    let res = await fetch(uri, {
+    let res = await send(uri, {
         method,
         headers: buildHeaders(method, typ),
         redirect: 'manual',
@@ -217,8 +229,13 @@ export async function errorFromResponse(
 }
 
 function unreadableError(res: Response): ErrorResponse {
+    const timestamp = Math.floor(Date.now() / 1000);
+    // only `Response.error()` from `send()`, a redirect which is not followed has status 0 as well
+    if (res.type === 'error') {
+        return { timestamp, error: 'Offline', message: offlineMessage() };
+    }
     return {
-        timestamp: Math.floor(Date.now() / 1000),
+        timestamp,
         error: res.status === 429 ? 'TooManyRequests' : `HTTP ${res.status}`,
         message: unreadableMessage(res.status, res.headers),
     };
@@ -233,7 +250,7 @@ export async function uploadFile<T>(
     const formData = new FormData();
     formData.append(name, file);
 
-    const res = await fetch(url, {
+    const res = await send(url, {
         method: method,
         headers: {
             'x-csrf-token': getCsrfToken(),

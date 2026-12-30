@@ -46,7 +46,7 @@
     );
 
     let tosRead = $state(false);
-    // too many attempts: the modal stays open, so it can be tried again later
+    // too many attempts or no network: the modal stays open, so it can be tried again later
     let tooMany = $state('');
 
     onMount(() => {
@@ -84,7 +84,7 @@
             };
             tooMany = '';
             let res = await fetchPost<undefined>('/auth/v1/tos/accept', payload);
-            if (res.status === 429) {
+            if (res.status === 429 || !res.status) {
                 tooMany = res.error?.message || '';
                 return;
             }
@@ -117,7 +117,7 @@
         tooMany = '';
         let res = await fetchPost<undefined>('/auth/v1/tos/deny', payload);
 
-        if (res.status === 429) {
+        if (res.status === 429 || !res.status) {
             tooMany = res.error?.message || '';
         } else if (res.error) {
             // this should never happen because of our pre-checks

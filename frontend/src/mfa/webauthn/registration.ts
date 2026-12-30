@@ -1,4 +1,5 @@
-import { errorFromResponse } from '$api/fetch';
+import { errorFromResponse, send } from '$api/fetch';
+import { passkeyNotAddedMessage } from '$lib5/santuErrors';
 import { arrBufToBase64UrlSafe, base64UrlSafeToArrBuf } from './utils';
 import type { WebauthnRegFinishRequest, WebauthnRegStartRequest } from '$mfa/webauthn/types.ts';
 import { getCsrfToken, promiseTimeout } from '$utils/helpers';
@@ -8,7 +9,7 @@ export interface WebauthnRegResult {
 }
 
 // A whole HTML page or nothing instead of JSON ("too many requests", a proxy while deploying):
-// our own words for it, `undefined` for an answer which can be read.
+// or no answer at all: our own words for it, `undefined` for an answer which can be read.
 async function unreadable(res: Response): Promise<string | undefined> {
     try {
         await res.clone().json();
@@ -43,7 +44,7 @@ export async function webauthnReg(
         headers['x-csrf-token'] = getCsrfToken();
     }
 
-    let resStart = await fetch(`/auth/v1/users/${userId}/webauthn/register/start`, {
+    let resStart = await send(`/auth/v1/users/${userId}/webauthn/register/start`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payloadStart),
@@ -55,7 +56,7 @@ export async function webauthnReg(
     let bodyStart = await resStart.json();
     if ('error' in bodyStart) {
         return {
-            error: bodyStart.error.message || 'did not receive any registration data',
+            error: bodyStart.message || passkeyNotAddedMessage(),
         };
     }
 
@@ -124,7 +125,7 @@ export async function webauthnReg(
         magic_link_id: magicLinkId,
     };
 
-    let resFinish = await fetch(`/auth/v1/users/${userId}/webauthn/register/finish`, {
+    let resFinish = await send(`/auth/v1/users/${userId}/webauthn/register/finish`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payloadFinish),
@@ -136,15 +137,8 @@ export async function webauthnReg(
     if (brokenFinish) {
         return { error: brokenFinish };
     }
-    if (resFinish.status === 406) {
-        let body = await resFinish.json();
-        return {
-            error: body.error?.message || 'Missing Attestation',
-        };
-    } else {
-        let body = await resFinish.json();
-        return {
-            error: body.error?.message || 'Registration failed',
-        };
-    }
+    let body = await resFinish.json();
+    return {
+        error: body.message || passkeyNotAddedMessage(),
+    };
 }

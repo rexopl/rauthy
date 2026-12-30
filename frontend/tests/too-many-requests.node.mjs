@@ -1,5 +1,6 @@
 // Run with: npm run test:too-many
-// Error answers which are not JSON, above all HTTP 429. No backend or network access.
+// Error answers which are not JSON, above all HTTP 429, no answer at all and the sentences for
+// adding a passkey. No backend or network access.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
@@ -130,7 +131,93 @@ test('adding a passkey reports any answer which is not JSON', async t => {
     }
     answer(t, 400, '{"error": "BadRequest", "message": "from the server"}');
     const res = await webauthnReg('u', 'key', 'i', 't', undefined, 'csrf');
-    assert.equal(res.error, 'did not receive any registration data');
+    assert.equal(res.error, 'from the server');
+});
+
+test('without a network every request ends with a sentence, not with an exception', async t => {
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(globalThis, 'fetch', async () => {
+        throw new TypeError('fetch failed');
+    });
+    for (const [lang, expected] of [
+        ['pl', 'Brak połączenia. Sprawdź internet i spróbuj ponownie.'],
+        ['en', 'No connection. Check your internet and try again.'],
+    ]) {
+        setLang(lang);
+        for (const res of [
+            await api.fetchGet('/x'),
+            await api.fetchPost('/x', {}),
+            await api.fetchPut('/x'),
+            await api.fetchDelete('/x'),
+        ]) {
+            // neither a success nor anything a caller takes for an answer of the server
+            assert.equal(res.status, 0);
+            assert.equal(res.body, undefined);
+            assert.equal(res.text, undefined);
+            assert.equal(res.error.error, 'Offline');
+            assert.equal(res.error.message, expected);
+        }
+    }
+    setLang('pl');
+    const expected = 'Brak połączenia. Sprawdź internet i spróbuj ponownie.';
+    const { webauthnAuth } = await server.ssrLoadModule('/src/mfa/webauthn/authentication.ts');
+    const { webauthnReg } = await server.ssrLoadModule('/src/mfa/webauthn/registration.ts');
+    const otp = await server.ssrLoadModule('/src/mfa/otp/authentication.ts');
+    assert.equal((await webauthnAuth('Test', 'invalid', 'timeout')).error, expected);
+    assert.equal((await webauthnReg('u', 'key', 'i', 't', undefined, 'csrf')).error, expected);
+    assert.equal((await otp.otpAuthStart('1', 'Test')).error, expected);
+    assert.equal((await otp.otpAuthFinish('c', '123456')).error, expected);
+});
+
+// `start` and `finish` are `[status, body]` of the two requests for a new passkey
+async function addPasskey(t, start, finish) {
+    const answers = [start, finish];
+    t.mock.method(globalThis, 'fetch', async () => {
+        const [status, body] = answers.shift();
+        return new Response(JSON.stringify(body), { status });
+    });
+    const bytes = new ArrayBuffer(1);
+    const create = async () => ({
+        id: 'key',
+        type: 'public-key',
+        rawId: bytes,
+        response: { attestationObject: bytes, clientDataJSON: bytes },
+        getClientExtensionResults: () => ({}),
+    });
+    // Node 20 has no `navigator` at all, newer ones only a getter
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { credentials: { create } },
+    });
+    t.after(() => {
+        if (descriptor) {
+            Object.defineProperty(globalThis, 'navigator', descriptor);
+        } else {
+            delete globalThis.navigator;
+        }
+    });
+    const { webauthnReg } = await server.ssrLoadModule('/src/mfa/webauthn/registration.ts');
+    return (await webauthnReg('u', 'key', 'i', 't', undefined, 'csrf')).error;
+}
+
+const options = { publicKey: { challenge: 'YWJj', user: { id: 'YWJj' } } };
+const fromServer = { error: 'BadRequest', message: 'from the server' };
+
+test('adding a passkey shows what the server says, or our own sentence', async t => {
+    for (const [lang, ours] of [
+        ['pl', 'Nie udało się dodać klucza dostępu. Spróbuj ponownie.'],
+        ['en', 'The passkey could not be added. Try again.'],
+    ]) {
+        setLang(lang);
+        assert.equal(await addPasskey(t, [400, { error: 'BadRequest' }]), ours);
+        for (const status of [400, 406]) {
+            const finish = [status, fromServer];
+            assert.equal(await addPasskey(t, [200, options], finish), 'from the server');
+            assert.equal(await addPasskey(t, [200, options], [status, {}]), ours);
+        }
+    }
+    assert.equal(await addPasskey(t, [200, options], [201, {}]), undefined);
 });
 
 test('the sentence names the local time, rounded up to the minute', async () => {

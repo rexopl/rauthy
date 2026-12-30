@@ -76,8 +76,13 @@
         if (res.error) {
             err = res.error.message;
         } else {
-            await fetchDelete(`/auth/v1/clients/${client.id}/logo`);
-            await fetchDelete(`/auth/v1/clients/${client.id}/favicon`);
+            const logo = await fetchDelete(`/auth/v1/clients/${client.id}/logo`);
+            const favicon = await fetchDelete(`/auth/v1/clients/${client.id}/favicon`);
+            const lost = logo.status ? favicon : logo;
+            if (!lost.status) {
+                err = lost.error?.message || 'Error';
+                return;
+            }
 
             await fetchTheme();
             logoKey = genKey();
