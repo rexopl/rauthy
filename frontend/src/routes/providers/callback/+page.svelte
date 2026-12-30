@@ -153,7 +153,7 @@
             // 406 -> client forces MFA while the user has none
             error = t.authorize.clientForceMfa;
             clientMfaForce = true;
-        } else if (res.status === 429) {
+        } else if (res.status === 429 || !res.status) {
             error = res.error?.message || '';
         } else {
             error = `HTTP ${res.status}: ${res.error?.message}`;
@@ -165,7 +165,7 @@
             let res = await fetchGet<ToSLatestResponse>('/auth/v1/tos/latest');
             if (res.body) {
                 tos = res.body;
-            } else if (res.status === 429) {
+            } else if (res.status === 429 || !res.status) {
                 error = res.error?.message || '';
             } else if (res.status === 204) {
                 console.error('No ToS exists when the user should update');

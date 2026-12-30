@@ -16,7 +16,7 @@
         TPL_ATPROTO_ID,
     } from '$utils/constants.js';
     import SantuPage from '$lib5/SantuPage.svelte';
-    import { isTooManyMessage, retryDelay } from '$lib5/santuErrors';
+    import { isOfflineMessage, isTooManyMessage, retryDelay } from '$lib5/santuErrors';
     import { useSantu } from '$lib5/santuText';
     import { useI18n } from '$state/i18n.svelte';
     import Template from '$lib5/Template.svelte';
@@ -51,6 +51,9 @@
     import type { OtpAdditionalData } from '$mfa/otp/types';
 
     const inputWidth = 'var(--santu-l)';
+    // The login session of this page is gone. `error` is `Unauthorized` here like for a wrong
+    // password, only the message differs. The server sends these before it looks up any account.
+    const SESSION_GONE = ['No valid session', 'Unauthorized Session'];
 
     let t = useI18n();
     let s = useSantu();
@@ -208,7 +211,7 @@
             let res = await fetchGet<ToSLatestResponse>('/auth/v1/tos/latest');
             if (res.body) {
                 tos = res.body;
-            } else if (res.status === 429) {
+            } else if (res.status === 429 || !res.status) {
                 err = res.error?.message || '';
             } else if (res.status === 204) {
                 console.error('No ToS exists when the user should update');
@@ -431,6 +434,8 @@
             // every rejected login is a 401 (`post_authorize_handle`), anything else says nothing
             // about the password
             err = res.status >= 500 ? s.errorServer : res.error?.message || s.genericError;
+        } else if (SESSION_GONE.includes(res.error?.message || '')) {
+            err = s.sessionGone;
         } else if (!needsPassword) {
             // this will happen always if the user does the first try with a password-only account
             // the good thing about this is, that it is a prevention against autofill passwords from the browser
@@ -538,7 +543,8 @@
         } else {
             err = error;
             // The browser found no Resident Key, or the user cancelled. Both look the same here.
-            passkeyDiscoverErr = mfaPurpose === 'Discover' && !isTooManyMessage(error) ? error : '';
+            const isAboutKey = !isTooManyMessage(error) && !isOfflineMessage(error);
+            passkeyDiscoverErr = mfaPurpose === 'Discover' && isAboutKey ? error : '';
         }
 
         // If there is any error with the key, the user should start a new login process

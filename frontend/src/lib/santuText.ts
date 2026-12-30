@@ -1,5 +1,5 @@
 import { useLang } from '$state/language.svelte';
-import { isTooManyMessage } from './santuErrors';
+import { isOfflineMessage, isTooManyMessage } from './santuErrors';
 
 // SantuOS ID wording for the pages outside of the account and admin areas. It lives outside of the
 // upstream i18n files to keep Rauthy updates simple. Other languages fall back to English.
@@ -42,6 +42,7 @@ const pl = {
     passkeyMissing:
         'Nie udało się użyć klucza dostępu. Wpisz swój e-mail i\u00a0zaloguj się po kolei.',
     badLogin: 'E-mail lub hasło się nie zgadza. Wpisz je jeszcze raz.',
+    sessionGone: 'Strona czekała zbyt długo. Odśwież ją i\u00a0zaloguj się ponownie.',
     // waiting for the passkey
     passkeyWindow: 'Okno z\u00a0prośbą pokaże przeglądarka albo telefon.',
     // password link
@@ -182,6 +183,7 @@ const en: typeof pl = {
         'This app needs a second way to confirm it is you. Go to your account and add a passkey.',
     passkeyMissing: 'The passkey could not be used. Enter your email and sign in step by step.',
     badLogin: 'The email or password is not right. Enter them once more.',
+    sessionGone: 'This page waited too long. Reload it and sign in again.',
     passkeyWindow: 'Your browser or phone will show a window.',
     resetTitle: 'Set a new password',
     resetLead: 'Enter the email of your account. We will send you a link.',
@@ -299,7 +301,7 @@ export function registerError(message: string): string {
 // The sentence for a failed return from an external login provider. `error` is the technical text.
 export function callbackError(error: string): string {
     const s = useSantu();
-    if (isTooManyMessage(error)) {
+    if (isTooManyMessage(error) || isOfflineMessage(error)) {
         return error;
     }
     if (error.endsWith('already exists but is not linked to this provider.')) {

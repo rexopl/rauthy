@@ -420,7 +420,7 @@
             let text = s.genericError;
             if (res.status === 400 && payload.password) {
                 text = t.mfa.passwordInvalid;
-            } else if (res.status === 429) {
+            } else if (res.status === 429 || !res.status) {
                 text = res.error?.message || text;
             } else if (res.status >= 500) {
                 text = s.errorServer;

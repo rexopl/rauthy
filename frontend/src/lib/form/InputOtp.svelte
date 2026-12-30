@@ -44,7 +44,10 @@
     let placeholder = $derived('0'.repeat(otpSize));
 
     function onblur(event: FocusEvent & { currentTarget: EventTarget & HTMLInputElement }) {
-        isValid();
+        // an empty field is only worth a complaint on submit, not when "send again" takes the focus
+        if (ref?.value) {
+            isValid();
+        }
         onBlur?.();
     }
 

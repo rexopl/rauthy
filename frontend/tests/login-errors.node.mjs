@@ -1,6 +1,7 @@
 // Run with: npm run test:login-errors
-// Built-UI tests: only a rejected password may be reported as a wrong password. All requests are
-// intercepted, there is no backend and no network access.
+// Built-UI tests: only a rejected password may be reported as a wrong password, and the pages say
+// what happened without a network and around the email code. All requests are intercepted, there is
+// no backend and no network access.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +110,7 @@ async function open(t, template, url, api) {
             return route.fulfill({ path: fileURLToPath(file) });
         }
         const answer = api(request.method(), path, request);
+        if (answer === 'offline') return route.abort('internetdisconnected');
         if (answer) return route.fulfill(answer);
         if (path === '/pow') return route.fulfill({ contentType: 'text/plain', body: '1:x' });
         return route.fulfill({ status: 404, json: { error: 'NotFound', message: 'x' } });
@@ -286,3 +288,234 @@ test('device code: a 404 page of a proxy does not call the code wrong', async t 
         .waitFor();
     assert.doesNotMatch(await page.locator('body').innerText(), /nie pasuje/);
 });
+
+const OFFLINE = /Brak połączenia\. Sprawdź internet i spróbuj ponownie\./;
+const email = page => page.locator('input[name=email]');
+const json = (body, status = 200) => ({ status, contentType: 'application/json', json: body });
+
+test('offline: login says so instead of spinning', async t => {
+    const page = await openLogin(t, () => 'offline');
+    await email(page).fill('rodzic@example.com');
+    await signIn(page);
+    await alert(page).filter({ hasText: OFFLINE }).waitFor();
+    await page.locator('button[type=submit]:enabled', { hasText: 'Zaloguj się' }).waitFor();
+    assert.equal(await email(page).inputValue(), 'rodzic@example.com');
+    assert.equal(await password(page).count(), 0);
+});
+
+test('offline: the terms stay open instead of being cancelled without a word', async t => {
+    const tos = json({ ts: 1, author: 'a', is_html: false, content: 'Regulamin.' });
+    const page = await open(
+        t,
+        'oidc/authorize',
+        '/oidc/authorize?client_id=rauthy&redirect_uri=x',
+        (method, path) => {
+            if (path === '/oidc/authorize' && method === 'POST') {
+                return json({ tos_await_code: 'c' }, 206);
+            }
+            if (path === '/tos/latest') return tos;
+            if (path === '/tos/accept') return 'offline';
+        },
+    );
+    await email(page).fill('rodzic@example.com');
+    await signIn(page);
+    const accept = page.locator('dialog button', { hasText: 'Zaakceptuj' });
+    await accept.click();
+    await page.locator('dialog [role=alert]', { hasText: OFFLINE }).waitFor();
+    assert.ok(await accept.isVisible());
+});
+
+test('offline: the device page does not send away to the login', async t => {
+    const page = await open(t, 'device', '/device?code=abc', (method, path) =>
+        path === '/oidc/sessioninfo' ? 'offline' : undefined,
+    );
+    await alert(page).filter({ hasText: OFFLINE }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/auth/v1/device');
+});
+
+test('offline: logout says so and can be tried again with the same token', async t => {
+    const tokens = [];
+    let online = false;
+    const page = await open(t, 'oidc/logout', '/oidc/logout', (method, path, request) => {
+        if (path === '/oidc/logout' && method === 'POST') {
+            tokens.push(request.headers()['x-csrf-token']);
+            return online ? { status: 200, body: '' } : 'offline';
+        }
+        if (path === '/') return { status: 200, body: 'start' };
+    });
+    const logout = page.locator('#santu-page button').first();
+    await logout.click();
+    await alert(page).filter({ hasText: OFFLINE }).waitFor();
+    online = true;
+    await logout.click();
+    await page.waitForURL('**/auth/v1/');
+    assert.deepEqual(tokens, ['csrf', 'csrf']);
+});
+
+test('logout to another app: a failed redirect is not reported as no connection', async t => {
+    let posted = 0;
+    const url = '/oidc/logout?id_token_hint=x&post_logout_redirect_uri=https://app.example/';
+    const page = await open(t, 'oidc/logout', url, (method, path) => {
+        if (path === '/oidc/logout' && method === 'POST') {
+            posted++;
+            return 'offline';
+        }
+    });
+    await page.waitForTimeout(1000);
+    assert.equal(posted, 1);
+    assert.doesNotMatch(await page.locator('body').innerText(), OFFLINE);
+});
+
+const SESSION_GONE = ['No valid session', 'Unauthorized Session'];
+
+test('the server still sends the messages for a session which is gone', async () => {
+    const rs = await readFile(
+        new URL('../../src/data/src/entity/principal.rs', import.meta.url),
+        'utf8',
+    );
+    // the check which `post_authorize_handle` does first, not the same words anywhere in the file
+    const [, check] = rs.split('pub fn validate_session_auth_or_init');
+    const [body] = check.split('#[inline');
+    for (const message of SESSION_GONE) {
+        assert.ok(body.includes(`"${message}"`), message);
+    }
+});
+
+for (const message of SESSION_GONE) {
+    test(`login: a 401 "${message}" is about the page, not the password`, async t => {
+        let answer = message;
+        const page = await openLogin(t, () =>
+            json({ error: 'Unauthorized', message: answer }, 401),
+        );
+        const gone = /Strona czekała zbyt długo\. Odśwież ją/;
+        await email(page).fill('rodzic@example.com');
+        await signIn(page);
+        await alert(page).filter({ hasText: gone }).waitFor();
+        assert.equal(await password(page).count(), 0);
+
+        // the same after the password has been asked for
+        answer = 'Invalid user credentials';
+        await signIn(page);
+        await password(page).fill('moje-dobre-haslo');
+        answer = message;
+        await signIn(page);
+        await alert(page).filter({ hasText: gone }).waitFor();
+        assert.doesNotMatch(await page.locator('body').innerText(), WRONG);
+    });
+}
+
+// signs in up to the dialog for the email code, which is valid for `secs` seconds
+async function openOtp(t, secs, extra = () => undefined) {
+    const page = await open(
+        t,
+        'oidc/authorize',
+        '/oidc/authorize?client_id=rauthy&redirect_uri=x',
+        (method, path) => {
+            const answer = extra(path);
+            if (answer) return answer;
+            if (path === '/oidc/authorize' && method === 'POST') {
+                return json({ code: 'c', active_otps: [{ otp_id: '1', otp_kind: 'Email' }] });
+            }
+            if (path === '/users/otp_start') {
+                return json({ code: 'x', exp: Math.floor(Date.now() / 1000) + secs });
+            }
+        },
+    );
+    await email(page).fill('rodzic@example.com');
+    await signIn(page);
+    await page.locator('dialog input[name=otp]').waitFor();
+    return page;
+}
+
+test('email code: the countdown ends with the dialog and keeps the message', async t => {
+    const page = await openOtp(t, 7, path =>
+        path === '/users/otp_finish'
+            ? json({ error: 'BadRequest', message: 'Zly kod z testu' }, 400)
+            : undefined,
+    );
+    await page.locator('dialog input[name=otp]').fill('12345678');
+    await alert(page).filter({ hasText: 'Zly kod z testu' }).waitFor();
+    // well after the code would have expired
+    await page.waitForTimeout(6000);
+    const text = await page.locator('body').innerText();
+    assert.match(text, /Zly kod z testu/);
+    assert.doesNotMatch(text, /Kod wygasł/);
+});
+
+test('email code: "send again" with an empty field does not complain about it', async t => {
+    let resent = 0;
+    const page = await openOtp(t, 600, path => {
+        if (path === '/users/otp_resend') {
+            resent++;
+            return resent === 1 ? { status: 200, body: '' } : 'offline';
+        }
+    });
+    const dialog = page.locator('dialog', { has: page.locator('input[name=otp]') });
+    // the field takes the focus by itself, only then clicking away blurs it
+    await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'otp');
+    const resend = dialog.getByRole('button', { name: 'Wyślij kod ponownie' });
+    await resend.click();
+    await page.waitForTimeout(500);
+    assert.equal(resent, 1);
+    assert.doesNotMatch(await dialog.innerText(), /Nieprawidłowy wpis/);
+
+    // a failed resend is told in the dialog
+    await dialog.locator('button[type=button]:enabled', { hasText: 'Wyślij kod' }).click();
+    await dialog.locator('[role=alert]', { hasText: OFFLINE }).waitFor();
+
+    // "Ok" still checks the field
+    await dialog.getByRole('button', { name: 'Ok' }).click();
+    await dialog.getByText('Nieprawidłowy wpis').waitFor();
+});
+
+test('email code: without a network the dialog stays for another try', async t => {
+    let tries = 0;
+    let online = false;
+    const page = await openOtp(t, 600, path => {
+        if (path !== '/users/otp_finish') return;
+        tries++;
+        return online ? json({ loc: '#zalogowano' }, 202) : 'offline';
+    });
+    const dialog = page.locator('dialog', { has: page.locator('input[name=otp]') });
+    await dialog.locator('input[name=otp]').fill('12345678');
+    await dialog.locator('[role=alert]', { hasText: OFFLINE }).waitFor();
+    const left = async () => Number((await dialog.innerText()).match(/(\d+)\s+s\b/)[1]);
+    const before = await left();
+    // longer than an error which ends the login is shown
+    await page.waitForTimeout(4000);
+    assert.ok(await dialog.isVisible());
+    // the countdown goes on, and nothing has been sent again by itself
+    assert.ok((await left()) < before);
+    assert.equal(tries, 1);
+
+    online = true;
+    await dialog.getByRole('button', { name: 'Ok' }).click();
+    await page.waitForURL('**#zalogowano');
+    await page.waitForTimeout(3500);
+    assert.equal(tries, 2);
+    assert.doesNotMatch(await page.locator('body').innerText(), OFFLINE);
+});
+
+test('account: without a network it says so instead of sending to the login', async t => {
+    const page = await account(t, {}, (method, path) =>
+        path === '/users/u1' ? 'offline' : undefined,
+    );
+    await alert(page).filter({ hasText: OFFLINE }).waitFor();
+    await page.getByRole('button', { name: 'Spróbuj ponownie' }).waitFor();
+    await page.waitForTimeout(1000);
+    assert.equal(new URL(page.url()).pathname, '/auth/v1/account');
+});
+
+for (const status of [401, 500]) {
+    test(`account: a ${status} for the user still sends to the login`, async t => {
+        const page = await account(t, {}, (method, path) =>
+            path === '/users/u1' ? json({ error: 'x', message: 'x' }, status) : undefined,
+        );
+        // not `waitForURL`: for a 401, `fetch.ts` reloads the page as well, which aborts one of
+        // the two navigations
+        for (let i = 0; i < 80 && !page.url().includes('/oidc/authorize?'); i++) {
+            await page.waitForTimeout(100);
+        }
+        assert.match(page.url(), /\/oidc\/authorize\?/);
+    });
+}

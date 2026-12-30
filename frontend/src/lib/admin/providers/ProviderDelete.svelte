@@ -31,6 +31,10 @@
         // to make it as clear as possible, that it is NOT safe to delete.
         if (res.status === 406 && res.error) {
             linkedUsers = res.error as unknown as ProviderLinkedUserResponse[];
+        } else if (!res.status) {
+            // unknown whether it is safe: leave the button busy
+            err = res.error?.message || '';
+            return;
         }
 
         isLoading = false;

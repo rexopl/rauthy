@@ -36,7 +36,7 @@
         userCode = code;
 
         let res = await fetchGet<SessionResponse>('/auth/v1/oidc/sessioninfo');
-        if (res.status === 429) {
+        if (res.status === 429 || !res.status) {
             // the login page would not be reachable either
             err = res.error?.message || '';
         } else if (res.body) {
@@ -70,7 +70,7 @@
 
         let tooMany: undefined | string;
         let pow = await fetchSolvePow(res => {
-            if (res.status === 429) {
+            if (res.status === 429 || !res.status) {
                 tooMany = res.error?.message;
             }
         });
@@ -100,7 +100,7 @@
             res.error?.message === 'DeviceAuthCode does not exist'
         ) {
             err = s.deviceWrongCode;
-        } else if (res.status === 429) {
+        } else if (res.status === 429 || !res.status) {
             err = res.error?.message || '';
         } else {
             console.error(res);

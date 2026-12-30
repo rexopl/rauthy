@@ -20,7 +20,7 @@ export async function execProviderLogin(payload: ProviderLoginRequest) {
 
     let tooMany: undefined | string;
     let pow = await fetchSolvePow(res => {
-        if (res.status === 429) {
+        if (res.status === 429 || !res.status) {
             tooMany = res.error?.message;
         }
     });
