@@ -48,6 +48,7 @@ use rauthy_data::html::templates::{
 use rauthy_data::language::Language;
 use rauthy_data::rauthy_config::RauthyConfig;
 use rauthy_error::{ErrorResponse, ErrorResponseType};
+use rauthy_middlewares::error_page::is_navigation;
 use rauthy_service::forward_auth::auth_header;
 use rauthy_service::oidc::{authorize, logout, token_info, token_revocation, userinfo, validation};
 use rauthy_service::token_set::TokenSet;
@@ -478,9 +479,24 @@ pub async fn get_callback_html(
     principal: ReqPrincipal,
     req: HttpRequest,
 ) -> Result<HttpResponse, ErrorResponse> {
-    principal.validate_session_auth_or_init()?;
-
     let lang = Language::try_from(&req).unwrap_or_default();
+
+    if let Err(err) = principal.validate_session_auth_or_init() {
+        // For example opened from the history. The page only offers a new login then, it does not
+        // send the code from the URL.
+        if err.status_code() == StatusCode::UNAUTHORIZED && is_navigation(&req) {
+            let body = CallbackHtml::build_no_session(&lang);
+            let mut resp = ErrorHtml::response(body, StatusCode::UNAUTHORIZED);
+            // the same challenge as without the page
+            if let Some(value) = err.error_response().headers().get(header::WWW_AUTHENTICATE) {
+                resp.headers_mut()
+                    .insert(header::WWW_AUTHENTICATE, value.clone());
+            }
+            return Ok(resp);
+        }
+        return Err(err);
+    }
+
     let body = CallbackHtml::build(&lang, ThemeCssFull::find_theme_ts_rauthy().await?);
     Ok(HttpResponse::Ok().insert_header(HEADER_HTML).body(body))
 }

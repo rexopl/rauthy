@@ -63,7 +63,7 @@ where
 
         Box::pin(async move {
             // Must be decided first, the request is gone afterwards.
-            let error_page = ErrorPage::for_request(&req);
+            let error_page = ErrorPage::for_request(req.request());
 
             if !(req.path().starts_with("/auth/v1/_app/") || req.path() == "/auth/v1/") {
                 let mut principal = Principal {

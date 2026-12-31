@@ -3,6 +3,7 @@ use crate::rauthy_config::RauthyConfig;
 use actix_web::http::StatusCode;
 use actix_web::{HttpResponse, HttpResponseBuilder};
 use askama::Template;
+use chrono::Utc;
 use rauthy_api_types::generic::PasswordPolicyResponse;
 use rauthy_common::constants::HEADER_HTML;
 use serde::Serialize;
@@ -829,6 +830,19 @@ impl CallbackHtml<'_> {
             client_id: "rauthy",
             theme_ts,
             ..Default::default()
+        };
+
+        res.render().unwrap()
+    }
+
+    /// Must be sent with a 401. With the status inside, the page does not exchange the code.
+    pub fn build_no_session(lang: &Language) -> String {
+        let res = CallbackHtml {
+            lang: lang.html_lang(),
+            client_id: "rauthy",
+            // Not from the database, any new timestamp makes the browser load the current theme.
+            theme_ts: Utc::now().timestamp(),
+            templates: &[HtmlTemplate::StatusCode(StatusCode::UNAUTHORIZED)],
         };
 
         res.render().unwrap()

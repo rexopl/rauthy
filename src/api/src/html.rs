@@ -8,6 +8,7 @@ use rauthy_data::entity::theme::ThemeCssFull;
 use rauthy_data::html::HtmlCached;
 use rauthy_data::rauthy_config::RauthyConfig;
 use rauthy_error::ErrorResponse;
+use rauthy_middlewares::error_page::ErrorPage;
 use std::borrow::Cow;
 use std::time::Duration;
 
@@ -60,9 +61,7 @@ pub async fn get_static_assets(
                     .finish();
             }
 
-            // Since this may resolve to a sub url path of any length, we cannot now, which
-            // error template we need to serve -> just return not found
-            HttpResponse::NotFound().finish()
+            ErrorPage::not_found(&req).unwrap_or_else(|| HttpResponse::NotFound().finish())
         }
     }
 }

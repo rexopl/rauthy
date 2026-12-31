@@ -21,7 +21,7 @@ use std::io::Cursor;
 use std::string::ToString;
 use std::sync::LazyLock;
 use tokio::fs;
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, warn};
 
 const CACHE_CTRL_PICTURE: &str = "max-age=31104000, stale-while-revalidate=2592000";
 const PICTURE_SIZE_PX: u32 = 192;
@@ -292,30 +292,42 @@ impl UserPicture {
                     "invalid picture_id for this user",
                 ));
             }
-            let slf = Self::find(id).await?;
+            match Self::find(id).await {
+                Ok(slf) => {
+                    match PictureStorage::from(slf.storage.as_str()) {
+                        PictureStorage::DB => {
+                            // no additional data exists
+                        }
+                        PictureStorage::File => {
+                            let path = Self::local_file_path(&slf.id, &slf.content_type);
+                            if let Err(err) = fs::remove_file(&path).await {
+                                error!(path, ?err, "Error cleaning up local picture")
+                            }
+                        }
+                        PictureStorage::S3 => {
+                            if let Err(err) = PICTURE_S3_BUCKET
+                                .delete(&Self::file_name(&slf.id, &slf.content_type))
+                                .await
+                            {
+                                error!(object_id = slf.id, ?err, "Error cleaning up s3 picture")
+                            }
+                        }
+                        PictureStorage::Disabled => unreachable!(),
+                    }
 
-            match PictureStorage::from(slf.storage.as_str()) {
-                PictureStorage::DB => {
-                    // no additional data exists
+                    Self::delete(slf.id).await?;
                 }
-                PictureStorage::File => {
-                    let path = Self::local_file_path(&slf.id, &slf.content_type);
-                    if let Err(err) = fs::remove_file(&path).await {
-                        error!(path, ?err, "Error cleaning up local picture")
-                    }
+                // The user is saved last, so this is left behind if a former try stopped in between.
+                // It must not block the user from being deleted. Any other error does not tell if
+                // the picture still exists.
+                Err(err) if err.error == ErrorResponseType::NotFound => {
+                    warn!(
+                        user_id = user.id,
+                        picture_id, "The picture of this user does not exist anymore"
+                    );
                 }
-                PictureStorage::S3 => {
-                    if let Err(err) = PICTURE_S3_BUCKET
-                        .delete(&Self::file_name(&slf.id, &slf.content_type))
-                        .await
-                    {
-                        error!(object_id = slf.id, ?err, "Error cleaning up s3 picture")
-                    }
-                }
-                PictureStorage::Disabled => unreachable!(),
+                Err(err) => return Err(err),
             }
-
-            Self::delete(slf.id).await?;
 
             user.picture_id = None;
             user.save(None).await?;

@@ -53,6 +53,8 @@ export const TPL_EMAIL_OLD = 'tpl_email_old';
 export const TPL_EMAIL_NEW = 'tpl_email_new';
 // export const TPL_ERROR_DETAILS = 'tpl_error_details';
 export const TPL_ERROR_TEXT = 'tpl_error_text';
+// The text for an address that does not exist, from `src/middlewares/src/error_page.rs`
+export const ERROR_TEXT_NOT_FOUND = 'This page does not exist';
 export const TPL_DEVICE_USER_CODE_LENGTH = 'tpl_device_user_code_length';
 export const TPL_IS_OTP_ENABLED = 'tpl_is_otp_enabled';
 export const TPL_IS_REG_OPEN = 'tpl_is_reg_open';

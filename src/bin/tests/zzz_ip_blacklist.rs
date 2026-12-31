@@ -65,8 +65,8 @@ async fn test_ip_blacklist() -> Result<(), Box<dyn Error>> {
         .await?;
     assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     let html = res.text().await?;
-    assert!(html.contains("has been blocked"));
-    assert!(html.contains("This incident has been reported"));
+    assert!(html.contains("Too many attempts"));
+    assert!(html.contains(&format!("Your network address: {ip}")));
 
     // - wait 1 second
     tokio::time::sleep(Duration::from_secs(1)).await;

@@ -58,7 +58,7 @@ const templates = {
 };
 
 // `api(method, path)` returns what to answer with, or nothing for the default
-async function open(t, template, url, api, { tpl = {}, ...options } = {}) {
+async function open(t, template, url, api, { tpl = {}, lang = 'pl', ...options } = {}) {
     const html = await readFile(
         new URL(`../../templates/html/${template}.html`, import.meta.url),
         'utf8',
@@ -71,7 +71,7 @@ async function open(t, template, url, api, { tpl = {}, ...options } = {}) {
     t.after(() => context.close());
     // a missing message should not take the 30 seconds of the default
     context.setDefaultTimeout(8000);
-    await context.addCookies([{ name: 'locale', value: 'pl', url: 'http://localhost' }]);
+    await context.addCookies([{ name: 'locale', value: lang, url: 'http://localhost' }]);
     await context.addInitScript(() => {
         // the mocks have no real challenges, neither for the PoW nor for a passkey
         window.Worker = class {
@@ -98,7 +98,7 @@ async function open(t, template, url, api, { tpl = {}, ...options } = {}) {
             return route.fulfill({
                 contentType: 'text/html',
                 body: html
-                    .replace('{{lang}}', 'pl')
+                    .replace('{{lang}}', lang)
                     .replace(/\{%- for tpl in templates -%\}[\s\S]*?\{%- endfor %\}/, () =>
                         Object.entries({ ...templates, ...tpl })
                             .map(([id, v]) => `<template id="${id}">${v}</template>`)
@@ -691,9 +691,9 @@ for (const [template, url] of [
 
 // The way back from the login. `answers` has what the server says to each of the two requests, the
 // default is a login that works.
-async function openCallback(t, answers, query = 'code=used-once&state=account') {
+async function openCallback(t, answers, query = 'code=used-once&state=account', tpl = {}) {
     const seen = { token: 0, xsrf: 0, opened: [] };
-    const page = await open(t, 'oidc/callback', `/oidc/callback?${query}`, (method, path) => {
+    const api = (method, path) => {
         if (path === '/oidc/token') {
             seen.token++;
             return (answers.token ?? (() => json({ access_token: 'a' })))();
@@ -702,7 +702,8 @@ async function openCallback(t, answers, query = 'code=used-once&state=account') 
             seen.xsrf++;
             return (answers.xsrf ?? (() => json({ csrf_token: 'c' })))();
         }
-    });
+    };
+    const page = await open(t, 'oidc/callback', `/oidc/callback?${query}`, api, { tpl });
     page.on('request', r => r.isNavigationRequest() && seen.opened.push(r.url()));
     return { page, seen };
 }
@@ -808,6 +809,100 @@ for (const [state, target] of [
         const bad = await openCallback(t, { token: databaseError }, query);
         await backToLogin(bad.page).click();
         assert.equal((await opened(bad.page, bad.seen)).searchParams.get('state'), state);
+    });
+}
+
+// The server answers with a 401 and this page if there is no valid session.
+for (const [query, state] of [
+    ['', 'account'],
+    ['code=not-used&state=account', 'account'],
+    ['code=not-used&state=admin', 'admin'],
+    ['code=not-used&state=device%3Fcode%3DK7QM2XPD', 'device?code=K7QM2XPD'],
+]) {
+    test(`callback without a session, "${query}": a new login, the code is not sent`, async t => {
+        const tpl = { tpl_status_code: '401 Unauthorized' };
+        const { page, seen } = await openCallback(t, {}, query, tpl);
+        await failed(page);
+        await alert(page).filter({ hasText: FROM_START }).waitFor();
+        await page.locator('header.santu-header').waitFor();
+        assert.doesNotMatch(await page.locator('body').innerText(), /401|Unauthorized/);
+        assert.equal(await retry(page).count(), 0);
+        // nothing happens by itself
+        await page.waitForTimeout(500);
+        assert.deepEqual(seen, { token: 0, xsrf: 0, opened: [] });
+
+        await backToLogin(page).click();
+        const url = await opened(page, seen);
+        assert.equal(url.pathname, '/auth/v1/oidc/authorize');
+        assert.equal(url.searchParams.get('state'), state);
+        assert.equal(url.searchParams.get('code'), null);
+        assert.equal(seen.token, 0);
+    });
+}
+
+// Error pages with a status 4xx. Only an unknown address says that the page does not exist.
+const UNKNOWN = ['404 Not Found', 'This page does not exist'];
+const NO_ROWS = ['404 Not Found', 'no rows returned'];
+const START_AGAIN = ['Coś poszło nie tak', /Zacznij jeszcze raz od logowania\./, 'Zaloguj się'];
+const NOT_FOUND = [
+    'Nie ma takiej strony',
+    /Sprawdź adres albo przejdź do swojego konta\./,
+    'Przejdź do konta',
+];
+const OLD_LINK = 'Ten link już nie działa';
+const ACCOUNT = '/auth/v1/account';
+for (const [template, url, [status, text], [title, lead, button], href, lang] of [
+    ['error', '/nope', UNKNOWN, NOT_FOUND, ACCOUNT],
+    ['error/error', '/account/', UNKNOWN, NOT_FOUND, ACCOUNT],
+    ['error/error/error/error', '/a/b/c/d', UNKNOWN, NOT_FOUND, ACCOUNT],
+    [
+        'error',
+        '/nope',
+        UNKNOWN,
+        ['Page not found', /Check the address or go to your account\./, 'Go to your account'],
+        ACCOUNT,
+        'en',
+    ],
+    // an unknown client, a wrong request, the "this was not me" link
+    ['error/error', '/oidc/authorize?client_id=nope', NO_ROWS, START_AGAIN, ACCOUNT],
+    ['error/error', '/oidc/authorize?x=1', ['400 Bad Request', 'x'], START_AGAIN, ACCOUNT],
+    [
+        'error/error/error/error',
+        '/users/u1/revoke/code',
+        ['404 Not Found', 'Code not found'],
+        START_AGAIN,
+        ACCOUNT,
+    ],
+    [
+        'error/error/error/error',
+        '/users/u1/reset/code',
+        NO_ROWS,
+        [OLD_LINK, /Podaj swój e-mail/, 'Wyślij nowy link'],
+        '/auth/v1/users/password_reset',
+    ],
+    [
+        'error/error/error/error',
+        '/users/u1/email_confirm/code',
+        NO_ROWS,
+        [OLD_LINK, /Zmień adres e-mail jeszcze raz/, 'Przejdź do konta'],
+        ACCOUNT,
+    ],
+]) {
+    test(`error page for ${url}, ${status}, ${text}, ${lang ?? 'pl'}: ${title}`, async t => {
+        const tpl = { tpl_status_code: status, tpl_error_text: text };
+        const page = await open(t, template, url, () => undefined, { tpl, lang });
+        await page.getByRole('heading', { name: title }).waitFor();
+        await page.getByText(lead).waitFor();
+        await page.locator('header.santu-header').waitFor();
+        assert.equal(await retry(page).count(), 0);
+        assert.equal(await page.locator('main a').count(), 1);
+        assert.equal(
+            await page.getByRole('link', { name: button, exact: true }).getAttribute('href'),
+            href,
+        );
+        if (title === NOT_FOUND[0] || lang) {
+            assert.equal(await page.title(), `${title} • SantuOS ID`);
+        }
     });
 }
 

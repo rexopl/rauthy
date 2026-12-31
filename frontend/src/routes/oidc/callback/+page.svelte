@@ -6,7 +6,12 @@
         saveCsrfToken,
     } from '$utils/helpers.js';
     import { onMount } from 'svelte';
-    import { CLIENT_ID, REDIRECT_URI_SUCCESS, REDIRECT_URI_SUCCESS_ACC } from '$utils/constants.js';
+    import {
+        CLIENT_ID,
+        REDIRECT_URI_SUCCESS,
+        REDIRECT_URI_SUCCESS_ACC,
+        TPL_STATUS_CODE,
+    } from '$utils/constants.js';
     import { useParam } from '$state/param.svelte';
     import { handleResponse, type IResponse, send } from '$api/fetch';
     import type { SessionInfoResponse } from '$api/types/session';
@@ -24,6 +29,13 @@
     let pState = useParam('state');
 
     onMount(async () => {
+        // The server only adds a status if there is no session. The code belongs to another one then,
+        // and must not be sent.
+        if (document.getElementById(TPL_STATUS_CODE)) {
+            err = s.errorLead;
+            return;
+        }
+
         let code = pCode.get();
         if (!code) {
             console.error('no `code` given');

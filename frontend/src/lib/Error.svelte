@@ -3,7 +3,7 @@
     import SantuPage from '$lib5/SantuPage.svelte';
     import { useSantu } from '$lib5/santuText';
     import Template from '$lib5/Template.svelte';
-    import { TPL_ERROR_TEXT, TPL_STATUS_CODE } from '$utils/constants';
+    import { ERROR_TEXT_NOT_FOUND, TPL_ERROR_TEXT, TPL_STATUS_CODE } from '$utils/constants';
     import { page } from '$app/state';
     import { useParam } from '$state/param.svelte';
 
@@ -26,22 +26,30 @@
             return 'email';
         }
     });
+    // Not every 404: a login with an unknown client is one as well, and that address is right.
+    let isUnknownAddress = $derived(
+        !link && statusCode.startsWith('404') && errorText === ERROR_TEXT_NOT_FOUND,
+    );
+    let title = $derived(link ? s.linkTitle : isUnknownAddress ? s.notFoundTitle : s.errorTitle);
     let isNewUser = $derived(requestType.get()?.startsWith('new_user') || false);
 </script>
 
 <svelte:head>
-    <title>{s?.errorTitle || 'Error'} • SantuOS ID</title>
+    <title>{(isUnknownAddress ? s?.notFoundTitle : s?.errorTitle) || 'Error'} • SantuOS ID</title>
 </svelte:head>
 
 <Template id={TPL_STATUS_CODE} bind:value={statusCode} />
 <Template id={TPL_ERROR_TEXT} bind:value={errorText} />
 
-<SantuPage title={link ? s.linkTitle : s.errorTitle} steps={link === 'password' && isNewUser}>
+<SantuPage {title} steps={link === 'password' && isNewUser}>
     {#if link === 'password'}
         <p class="santu-lead">{s.linkLead}</p>
         <a class="santu-btn" href="/auth/v1/users/password_reset">{s.linkButton}</a>
     {:else if link === 'email'}
         <p class="santu-lead">{s.linkEmailLead}</p>
+        <a class="santu-btn" href="/auth/v1/account">{s.toAccount}</a>
+    {:else if isUnknownAddress}
+        <p class="santu-lead">{s.notFoundLead}</p>
         <a class="santu-btn" href="/auth/v1/account">{s.toAccount}</a>
     {:else if isServerError}
         <p class="santu-lead">{s.errorServer}</p>

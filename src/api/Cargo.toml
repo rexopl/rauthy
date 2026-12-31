@@ -11,6 +11,7 @@ rauthy-common = { path = "../common" }
 rauthy-error = { path = "../error" }
 rauthy-jwt = { path = "../jwt" }
 rauthy-data = { path = "../data" }
+rauthy-middlewares = { path = "../middlewares" }
 rauthy-service = { path = "../service" }
 
 actix-multipart = { workspace = true }
