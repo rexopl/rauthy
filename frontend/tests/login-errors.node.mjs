@@ -352,18 +352,109 @@ test('offline: logout says so and can be tried again with the same token', async
     assert.deepEqual(tokens, ['csrf', 'csrf']);
 });
 
-test('logout to another app: a failed redirect is not reported as no connection', async t => {
-    let posted = 0;
-    const url = '/oidc/logout?id_token_hint=x&post_logout_redirect_uri=https://app.example/';
+// `answer` is what the server says to the logout, which starts by itself with an `id_token_hint`
+async function logoutToApp(t, answer) {
+    const target = 'https://app.example/bye';
+    const url = `/oidc/logout?id_token_hint=x&post_logout_redirect_uri=${target}&state=s`;
+    const seen = { posted: 0, opened: [] };
     const page = await open(t, 'oidc/logout', url, (method, path) => {
         if (path === '/oidc/logout' && method === 'POST') {
-            posted++;
-            return 'offline';
+            seen.posted++;
+            return answer(`${target}?state=s`);
         }
     });
-    await page.waitForTimeout(1000);
-    assert.equal(posted, 1);
-    assert.doesNotMatch(await page.locator('body').innerText(), OFFLINE);
+    page.on('framenavigated', frame => seen.opened.push(frame.url()));
+    return { page, seen };
+}
+
+test('logout to another app: ends on "signed out", never opens the address itself', async t => {
+    const { page, seen } = await logoutToApp(t, location => ({
+        status: 302,
+        headers: { location },
+    }));
+    await page.getByRole('heading', { name: 'Wylogowano' }).waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(seen.posted, 1);
+    assert.equal(new URL(page.url()).pathname, '/auth/v1/oidc/logout');
+
+    await page.getByRole('button', { name: 'Przejdź do strony głównej' }).click();
+    await page.waitForURL('http://localhost/auth/v1/');
+    assert.deepEqual(
+        seen.opened.filter(url => !url.startsWith('http://localhost/')),
+        [],
+    );
+});
+
+for (const [name, answer, expected] of [
+    ['no network', () => 'offline', OFFLINE],
+    ['502', badGateway, SERVER],
+    ['500', () => json({ error: 'Database', message: 'x' }, 500), SERVER],
+]) {
+    test(`logout to another app: ${name} is not reported as signed out`, async t => {
+        const { page, seen } = await logoutToApp(t, answer);
+        await alert(page).filter({ hasText: expected }).waitFor();
+        await page.locator('#santu-page button:enabled', { hasText: 'Wyloguj się' }).click();
+        await alert(page).filter({ hasText: expected }).waitFor();
+        assert.equal(seen.posted, 2);
+        assert.doesNotMatch(await page.locator('body').innerText(), /Wylogowano/);
+    });
+}
+
+test('logout: a refused request is told and does not look like signed out', async t => {
+    const page = await open(t, 'oidc/logout', '/oidc/logout', (method, path) =>
+        path === '/oidc/logout' && method === 'POST'
+            ? json({ error: 'BadRequest', message: 'x' }, 400)
+            : undefined,
+    );
+    await page.locator('#santu-page button').first().click();
+    await alert(page)
+        .filter({ hasText: /Strona czekała zbyt długo/ })
+        .waitFor();
+    assert.equal(new URL(page.url()).pathname, '/auth/v1/oidc/logout');
+    // the token is still there
+    assert.notEqual(await page.evaluate(() => localStorage.length), 0);
+
+    await page.getByRole('button', { name: 'Anuluj' }).click();
+    await page.waitForURL('http://localhost/auth/v1/');
+});
+
+test('terms: declining ends with the deadline, the clock ends with the dialog', async t => {
+    const page = await open(
+        t,
+        'oidc/authorize',
+        '/oidc/authorize?client_id=rauthy&redirect_uri=x',
+        (method, path) => {
+            if (path === '/oidc/authorize' && method === 'POST') {
+                return json({ tos_await_code: 'c' }, 206);
+            }
+            if (path === '/tos/latest') {
+                const opt_until = Math.floor(Date.now() / 1000) + 1;
+                return json({ ts: 1, author: 'a', is_html: false, content: 'x', opt_until });
+            }
+        },
+    );
+    await page.evaluate(() => {
+        window.running = new Set();
+        const { setInterval, clearInterval } = window;
+        window.setInterval = (...args) => {
+            const id = setInterval(...args);
+            window.running.add(id);
+            return id;
+        };
+        window.clearInterval = id => {
+            window.running.delete(id);
+            clearInterval(id);
+        };
+    });
+    await email(page).fill('rodzic@example.com');
+    await signIn(page);
+    const buttons = page.locator('dialog[open] button');
+    await buttons.filter({ hasText: 'Odrzuć' }).waitFor();
+    assert.equal(await page.evaluate(() => window.running.size), 1);
+    // a few seconds of tolerance after the deadline
+    await buttons.filter({ hasText: 'Odrzuć' }).waitFor({ state: 'detached' });
+    await buttons.filter({ hasText: 'Anuluj' }).click();
+    await page.waitForFunction(() => window.running.size === 0);
 });
 
 const SESSION_GONE = ['No valid session', 'Unauthorized Session'];

@@ -341,6 +341,14 @@ pub async fn post_authorize(
     post_authorize_handle(req, payload, principal, browser_id).await
 }
 
+/// The answer for a login that failed because of the database, without any details.
+fn login_database_failure() -> ErrorResponse {
+    ErrorResponse::new(
+        ErrorResponseType::Database,
+        "The login is currently not possible, please try again later",
+    )
+}
+
 // extracted to be easily usable by post_dev_only_endpoints()
 #[inline(always)]
 pub async fn post_authorize_handle(
@@ -384,10 +392,7 @@ pub async fn post_authorize_handle(
                 // This says nothing about the credentials or if the user exists. It must neither
                 // look like a wrong password, nor be counted as a failed login. The details are
                 // only for the logs.
-                return Err(ErrorResponse::new(
-                    ErrorResponseType::Database,
-                    "The login is currently not possible, please try again later",
-                ));
+                return Err(login_database_failure());
             }
 
             // We always must return the exact same error type, no matter what the actual error is,
@@ -1065,6 +1070,10 @@ pub async fn post_token(
             error!("{}", err.message);
             if !has_password_been_hashed {
                 return Err(err);
+            }
+            if err.is_database_failure() {
+                // like in `post_authorize_handle()`: not a failed login, and no details
+                return Err(login_database_failure());
             }
             match &err.error {
                 ErrorResponseType::Disabled

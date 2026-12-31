@@ -50,7 +50,7 @@
     let tooMany = $state('');
 
     onMount(() => {
-        return clearInterval(i);
+        return () => clearInterval(i);
     });
 
     $effect(() => {

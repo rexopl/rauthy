@@ -76,6 +76,9 @@ const pl = {
     logoutTitle: 'Chcesz się wylogować?',
     logoutLead: 'Zakończysz sesję SantuOS ID w\u00a0tej przeglądarce.',
     logout: 'Wyloguj się',
+    loggedOutTitle: 'Wylogowano',
+    loggedOutLead: 'Sesja SantuOS ID w\u00a0tej przeglądarce jest zakończona.',
+    toStart: 'Przejdź do strony głównej',
     // errors
     linkTitle: 'Ten link już nie działa',
     linkLead: 'Mógł wygasnąć albo ktoś go już użył. Podaj swój e-mail, a\u00a0wyślemy nowy.',
@@ -212,6 +215,9 @@ const en: typeof pl = {
     logoutTitle: 'Sign out?',
     logoutLead: 'You will end your SantuOS ID session in this browser.',
     logout: 'Sign out',
+    loggedOutTitle: 'Signed out',
+    loggedOutLead: 'Your SantuOS ID session in this browser has ended.',
+    toStart: 'Go to the start page',
     linkTitle: 'This link no longer works',
     linkLead:
         'It may have expired or been used already. Enter your email and we will send a new one.',

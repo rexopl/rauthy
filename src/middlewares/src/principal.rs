@@ -15,7 +15,7 @@ use rauthy_data::rauthy_config::RauthyConfig;
 use rauthy_error::{ErrorResponse, ErrorResponseType};
 use std::future::{Ready, ready};
 use std::rc::Rc;
-use tracing::{debug, trace};
+use tracing::{debug, error, trace};
 
 pub struct RauthyPrincipalMiddleware;
 
@@ -154,6 +154,15 @@ async fn get_session_from_cookie(req: &ServiceRequest) -> Result<Option<Session>
                 trace!("Access to {} with invalid Session", req.path());
                 Ok(None)
             }
+        }
+        Err(err) if err.is_database_failure() => {
+            // We don't know if there is a session, so this must not look like a missing one.
+            // The details are only for the logs.
+            error!(?err, "Error looking up the session from the cookie");
+            Err(ErrorResponse::new(
+                ErrorResponseType::Database,
+                "The session can currently not be checked, please try again later",
+            ))
         }
         Err(err) => {
             debug!(?err, "ERROR: Could not lookup the session from the cookie",);

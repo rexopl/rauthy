@@ -11,6 +11,7 @@
 
     let s = useSantu();
     let isLoading = $state(false);
+    let isLoggedOut = $state(false);
     let err = $state('');
 
     let csrfToken = $state('');
@@ -59,23 +60,26 @@
                 'Content-type': 'application/x-www-form-urlencoded',
                 'x-csrf-token': csrfToken,
             },
-            // manual necessary during dev to avoid CORS issues when using the DEV vs static UI
-            redirect: IS_DEV ? 'manual' : 'follow',
+            // Never followed: `fetch` is not allowed to read the page of another app, and would
+            // report a failure although the logout went through.
+            redirect: 'manual',
             body: formDataFromObj(logoutData),
         });
 
-        // `fetch` follows the redirect of the answer. To another origin, this fails although the
-        // logout went through, so only without such a target was the server not reached.
-        if (res.type === 'error' && !isForeignTarget()) {
-            // still logged in, the token is kept for another try
-            err = (await errorFromResponse(res)).message;
+        if (!res.ok && res.type !== 'opaqueredirect') {
+            // probably still logged in, the token is kept for another try
+            err = res.status >= 500 ? s.errorServer : s.sessionGone;
+            if (!res.status || res.status === 429) err = (await errorFromResponse(res)).message;
             isLoading = false;
             return;
         }
         purgeStorage();
 
-        // the fetch should always return a 302 and redirect automatically on success
-        if (res.type !== 'error') {
+        // The script cannot see where the server redirects to, and `post_logout_redirect_uri` is
+        // only a parameter of this page. It must not be opened from here, so another app ends here.
+        if (isForeignTarget()) {
+            isLoggedOut = true;
+        } else {
             handleCancel();
         }
     }
@@ -87,15 +91,25 @@
 
 <Template id={TPL_CSRF_TOKEN} bind:value={csrfToken} />
 
-<SantuPage title={s.logoutTitle}>
-    <p class="santu-lead">{s.logoutLead}</p>
+{#if isLoggedOut}
+    <SantuPage title={s.loggedOutTitle}>
+        <p class="santu-lead">{s.loggedOutLead}</p>
 
-    {#if err}
-        <div class="santu-err" role="alert">{err}</div>
-    {/if}
+        <div class="santu-actions">
+            <Button onclick={handleCancel}>{s.toStart}</Button>
+        </div>
+    </SantuPage>
+{:else}
+    <SantuPage title={s.logoutTitle}>
+        <p class="santu-lead">{s.logoutLead}</p>
 
-    <div class="santu-actions">
-        <Button onclick={handleLogout} {isLoading}>{s.logout}</Button>
-        <Button level={3} onclick={handleCancel}>{s.cancel}</Button>
-    </div>
-</SantuPage>
+        {#if err}
+            <div class="santu-err" role="alert">{err}</div>
+        {/if}
+
+        <div class="santu-actions">
+            <Button onclick={handleLogout} {isLoading}>{s.logout}</Button>
+            <Button level={3} onclick={handleCancel}>{s.cancel}</Button>
+        </div>
+    </SantuPage>
+{/if}

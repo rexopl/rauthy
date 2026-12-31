@@ -214,13 +214,18 @@ ON CONFLICT (used_key_hash) DO NOTHING
         Ok(())
     }
 
+    /// Keys that have expired already keep their timestamp. The scheduler calls this for an expired
+    /// user over and over again, and they would never be old enough for the cleanup otherwise.
     pub async fn expire_all_keys_by_uid(pam_uid: u32) -> Result<(), ErrorResponse> {
-        let sql = "UPDATE ssh_auth_keys SET expires = $1 WHERE pam_uid = $2";
+        let sql = r#"
+UPDATE ssh_auth_keys SET expires = $1
+WHERE pam_uid = $2 AND (expires IS NULL OR expires > $1)"#;
 
+        let now = Utc::now().timestamp();
         if is_hiqlite() {
-            DB::hql().execute(sql, params!(pam_uid)).await?;
+            DB::hql().execute(sql, params!(now, pam_uid)).await?;
         } else {
-            DB::pg_execute(sql, &[&(pam_uid as i64)]).await?;
+            DB::pg_execute(sql, &[&now, &(pam_uid as i64)]).await?;
         }
         Ok(())
     }

@@ -20,7 +20,7 @@ use rauthy_data::events::event::Event;
 use rauthy_data::rauthy_config::RauthyConfig;
 use rauthy_error::{ErrorResponse, ErrorResponseType};
 use std::str::FromStr;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 use zeroize::Zeroize;
 
 #[tracing::instrument(skip_all, fields(client_id = req_data.client_id, username = req_data.username))]
@@ -87,12 +87,24 @@ pub async fn grant_type_password(
 
     let mut user = match User::find_by_email(email.clone()).await {
         Ok(u) => u,
+        // We don't know if the user exists, so this must not count as a wrong login.
+        Err(err) if err.is_database_failure() => {
+            password.zeroize();
+            return Err(err);
+        }
         Err(err) => {
             CredStuffDetect::trigger(ip, &email, Some(&password)).await;
             password.zeroize();
             return Err(err);
         }
     };
+
+    // `user` may come from the cache, and a database failure must end each login the same way.
+    // This lookup is never cached, the result does not matter here.
+    if let Err(err) = user.try_has_otp_enabled().await {
+        password.zeroize();
+        return Err(err);
+    }
 
     match user.validate_password(password.clone()).await {
         Ok(_) => {
@@ -151,6 +163,11 @@ pub async fn grant_type_password(
 
             Ok((ts, headers))
         }
+        Err(err) if err.is_database_failure() => {
+            // only possible after an expired password has been validated successfully
+            password.zeroize();
+            Err(err)
+        }
         Err(err) => {
             warn!(
                 "False Login attempt from Host: '{}' for user: '{}'",
@@ -165,9 +182,11 @@ pub async fn grant_type_password(
 
             user.last_failed_login = Some(Utc::now().timestamp());
             user.failed_login_attempts = Some(&user.failed_login_attempts.unwrap_or(0) + 1);
-            user.save(None).await?;
-
             *user_failed_logins = user.failed_login_attempts;
+            if let Err(err) = user.save(None).await {
+                // The password was wrong, no matter if we can save the attempt.
+                error!(?err, "Error saving the failed login attempt");
+            }
 
             Err(err)
         }
