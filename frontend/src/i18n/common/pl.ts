@@ -73,7 +73,7 @@ export const I18nPl: I18n = {
             operacja usuwa Twoje hasło, a logować się możesz i musisz wyłącznie zarejestrowanymi\n
             kluczami dostępu. Pamiętaj, że akceptowane są tylko klucze z dodatkową weryfikacją
             użytkownika (User Verification).\nJeśli Twoje klucze to obsługują, zobaczysz mały symbol
-            za nazwą klucza na stronie „MFA”.`,
+            za nazwą klucza w zakładce „Zabezpieczenia”.`,
         country: 'Kraj',
         deleteAccount: {
             deleteAccount: 'Usuń konto',
@@ -100,10 +100,10 @@ export const I18nPl: I18n = {
         key: 'Klucz',
         keyUnique: 'Klucz musi być unikalny',
         lastLogin: 'Ostatnie logowanie',
-        mfaActivated: 'MFA włączone',
+        mfaActivated: 'Drugi krok logowania',
         navInfo: 'Informacje',
         navEdit: 'Edycja',
-        navMfa: 'MFA',
+        navMfa: 'Zabezpieczenia',
         navLogout: 'Wyloguj',
         navBackToAdmin: 'Panel admina',
         other: 'Inne',
@@ -191,8 +191,8 @@ export const I18nPl: I18n = {
         zip: 'Kod pocztowy',
     },
     authorize: {
-        clientForceMfa: `To logowanie wymusza MFA dla większego bezpieczeństwa.\nAby uzyskać dostęp,
-            zaloguj się na swoje konto i dodaj co najmniej jeden dodatkowy klucz dostępu`,
+        clientForceMfa: `To logowanie wymaga drugiego kroku.\nZaloguj się na swoje konto
+            i w zakładce „Zabezpieczenia” dodaj klucz dostępu.`,
         clientGroupPrefixForbidden: 'Brak przypisania do grupy dla tego logowania',
         email: 'E-mail',
         emailBadFormat: 'Nieprawidłowy format adresu e-mail',

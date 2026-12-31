@@ -73,8 +73,8 @@ export const I18nEn: I18n = {
         convertAccountP1: `You can convert your account to a Passkey-Only account.\nThis conversion 
             deletes your password and you can and must only ever login with your registered\n
             passkeys. Keep in mind, that only passkeys with the additional User Verification will 
-            be accepted.\nIf you passkeys support this, you will find a small symbol behind the 
-            name of the key on the 'MFA'\npage.`,
+            be accepted.\nIf your passkeys support this, you will find a small symbol behind the 
+            name of the key on the 'Security'\ntab.`,
         country: 'Country',
         deleteAccount: {
             deleteAccount: 'Delete Account',
@@ -101,10 +101,10 @@ export const I18nEn: I18n = {
         key: 'Key',
         keyUnique: 'Key must be unique',
         lastLogin: 'Last Login',
-        mfaActivated: 'MFA activated',
+        mfaActivated: 'Second login step',
         navInfo: 'Info',
         navEdit: 'Edit',
-        navMfa: 'MFA',
+        navMfa: 'Security',
         navLogout: 'Logout',
         navBackToAdmin: 'Admin UI',
         other: 'Other',
@@ -177,8 +177,8 @@ export const I18nEn: I18n = {
         zip: 'ZIP / Postal Code',
     },
     authorize: {
-        clientForceMfa: `This login forces MFA to achieve higher security.\nTo get access, you need 
-            to log in to your account and add at least one additional Passkey`,
+        clientForceMfa: `This login requires a second step.\nLog in to your account and add
+            a passkey on the 'Security' tab.`,
         clientGroupPrefixForbidden: 'Missing group assignment for this login',
         email: 'E-Mail',
         emailBadFormat: 'Bad E-Mail format',
