@@ -199,10 +199,12 @@ async fn find_session_with_user_fallback(
     uid: Option<String>,
 ) -> Result<(Option<Session>, Option<User>), ErrorResponse> {
     if let Some(sid) = sid {
-        match Session::find(sid).await {
-            Ok(s) => Ok((Some(s), None)),
-            Err(err) => {
-                debug!("Could not find `sid` from LogoutToken: {err}");
+        // Only a missing session may fall back to the user. After a database failure it could still
+        // be active, and the logout must fail, so that it can be tried again.
+        match Session::find_opt(sid).await? {
+            Some(s) => Ok((Some(s), None)),
+            None => {
+                debug!("Could not find `sid` from LogoutToken");
                 if let Some(uid) = uid {
                     Ok((None, Some(User::find(uid).await?)))
                 } else {

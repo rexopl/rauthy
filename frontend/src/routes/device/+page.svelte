@@ -7,7 +7,7 @@
     import { fetchSolvePow } from '$utils/pow';
     import Form from '$lib5/form/Form.svelte';
     import SantuPage from '$lib5/SantuPage.svelte';
-    import { useSantu } from '$lib5/santuText';
+    import { loadError, useSantu } from '$lib5/santuText';
     import Template from '$lib5/Template.svelte';
     import { useParam } from '$state/param.svelte';
     import type { SessionResponse } from '$api/types/session.ts';
@@ -30,16 +30,21 @@
 
     let userCode = $state('');
 
-    onMount(async () => {
+    onMount(loadSession);
+
+    async function loadSession() {
         let param = useParam('code');
         let code = param.get() || '';
         userCode = code;
 
+        isLoading = true;
         let res = await fetchGet<SessionResponse>('/auth/v1/oidc/sessioninfo');
-        if (res.status === 429 || !res.status) {
-            // the login page would not be reachable either
-            err = res.error?.message || '';
+        isLoading = false;
+        if (res.status === 429 || res.status >= 500 || !res.status) {
+            // says nothing about the session, and the login page would not work either
+            err = loadError(res);
         } else if (res.body) {
+            err = '';
             if (res.body.state != 'Auth') {
                 redirectToLogin(`device?code=${code}`);
             }
@@ -49,7 +54,7 @@
         } else {
             redirectToLogin('device');
         }
-    });
+    }
 
     async function onSubmit(deviceAccepted: 'accept' | 'decline' | 'pending') {
         err = '';
@@ -185,6 +190,6 @@
         {/if}
     {:else if err}
         {@render error()}
-        <Button onclick={() => window.location.reload()}>{s.retry}</Button>
+        <Button onclick={loadSession} {isLoading}>{s.retry}</Button>
     {/if}
 </SantuPage>

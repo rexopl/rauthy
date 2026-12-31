@@ -24,7 +24,7 @@ use std::net::IpAddr;
 use std::ops::Add;
 use std::str::FromStr;
 use std::time::Duration;
-use tracing::{debug, trace, warn};
+use tracing::{debug, error, trace, warn};
 
 #[derive(Clone, Serialize, Deserialize, FromRow, FromPgRow)]
 pub struct Session {
@@ -176,6 +176,26 @@ impl Session {
             .await?;
 
         Ok(slf)
+    }
+
+    /// Like `find()`, but with `None` for a session that does not exist. If the database could not
+    /// answer, we don't know if there is one, and this must not look like a missing session. The
+    /// details of such an error are only for the logs.
+    pub async fn find_opt(id: String) -> Result<Option<Self>, ErrorResponse> {
+        match Self::find(id).await {
+            Ok(slf) => Ok(Some(slf)),
+            Err(err) if err.is_database_failure() => {
+                error!(?err, "Error looking up a session");
+                Err(ErrorResponse::new(
+                    ErrorResponseType::Database,
+                    "The session can currently not be checked, please try again later",
+                ))
+            }
+            Err(err) => {
+                debug!(?err, "Session not found");
+                Ok(None)
+            }
+        }
     }
 
     // not cached -> only used in the admin ui and can get very big

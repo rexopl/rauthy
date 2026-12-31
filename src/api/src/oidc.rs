@@ -759,6 +759,22 @@ pub async fn post_device_verify(
     }
 }
 
+/// The page for a logout that failed because of the database, without any details. The user is
+/// probably still logged-in and can try again.
+async fn logout_database_failure(lang: &Language, err: ErrorResponse) -> HttpResponse {
+    error!(?err, "Error during logout");
+    let status = err.status_code();
+    let body = Error1Html::build(
+        lang,
+        ThemeCssFull::find_theme_ts_rauthy()
+            .await
+            .unwrap_or_else(|_| Utc::now().timestamp()),
+        status,
+        "The logout is currently not possible, please try again later",
+    );
+    ErrorHtml::response(body, status)
+}
+
 /// Logout HTML page
 ///
 /// Returns an HTML page which can be used for logging the user out. Invalidates the session and deletes
@@ -785,7 +801,11 @@ pub async fn get_logout(
     }
 
     if params.id_token_hint.is_some() {
-        logout::post_logout_handle(req, params, None).await
+        let lang = Language::try_from(&req).unwrap_or_default();
+        match logout::post_logout_handle(req, params, None).await {
+            Err(err) if err.is_database_failure() => Ok(logout_database_failure(&lang, err).await),
+            res => res,
+        }
     } else if let Some(principal) = principal {
         // If we get any logout errors, maybe because there is no session anymore or whatever happens,
         // just redirect to Rauthys root page, since the user is not logged-in anyway anymore.
@@ -795,15 +815,15 @@ pub async fn get_logout(
                 .finish());
         }
 
-        Ok(
-            logout::get_logout_html(req, params, principal.into_inner().session.unwrap())
-                .await
-                .unwrap_or_else(|_| {
-                    HttpResponse::build(StatusCode::from_u16(302).unwrap())
-                        .insert_header(("location", "/auth/v1/"))
-                        .finish()
-                }),
-        )
+        let lang = Language::try_from(&req).unwrap_or_default();
+        match logout::get_logout_html(req, params, principal.into_inner().session.unwrap()).await {
+            Ok(resp) => Ok(resp),
+            // The session is still active, but the root page would look like being logged-out.
+            Err(err) if err.is_database_failure() => Ok(logout_database_failure(&lang, err).await),
+            Err(_) => Ok(HttpResponse::build(StatusCode::from_u16(302).unwrap())
+                .insert_header(("location", "/auth/v1/"))
+                .finish()),
+        }
     } else {
         Ok(HttpResponse::build(StatusCode::from_u16(302).unwrap())
             .insert_header(("location", "/auth/v1/"))

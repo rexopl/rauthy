@@ -43,7 +43,7 @@ pub async fn get_fed_cm_accounts(req: HttpRequest) -> Result<HttpResponse, Error
     is_fed_cm_enabled()?;
     is_web_identity_fetch(&req)?;
 
-    let (login_status, user_id) = login_status_from_req(&req).await;
+    let (login_status, user_id) = login_status_from_req(&req).await?;
     if login_status == FedCMLoginStatus::LoggedOut {
         return Ok(HttpResponse::Unauthorized()
             .insert_header(FedCMLoginStatus::LoggedOut.as_header_pair())
@@ -201,21 +201,21 @@ pub async fn get_fed_client_config() -> HttpResponse {
 )]
 #[tracing::instrument(level = "debug", skip_all)]
 #[get("/fed_cm/status")]
-pub async fn get_fed_cm_status(req: HttpRequest) -> HttpResponse {
+pub async fn get_fed_cm_status(req: HttpRequest) -> Result<HttpResponse, ErrorResponse> {
     if is_fed_cm_enabled().is_err() {
-        HttpResponse::Unauthorized()
+        Ok(HttpResponse::Unauthorized()
             .insert_header(FedCMLoginStatus::LoggedOut.as_header_pair())
-            .finish()
+            .finish())
     } else {
-        let (login_status, _) = login_status_from_req(&req).await;
+        let (login_status, _) = login_status_from_req(&req).await?;
         if login_status == FedCMLoginStatus::LoggedOut {
-            HttpResponse::Unauthorized()
+            Ok(HttpResponse::Unauthorized()
                 .insert_header(FedCMLoginStatus::LoggedOut.as_header_pair())
-                .finish()
+                .finish())
         } else {
-            HttpResponse::Ok()
+            Ok(HttpResponse::Ok()
                 .insert_header(FedCMLoginStatus::LoggedIn.as_header_pair())
-                .finish()
+                .finish())
         }
     }
 }
@@ -245,7 +245,7 @@ pub async fn post_fed_cm_token(
     is_web_identity_fetch(&req)?;
     payload.validate()?;
 
-    let (login_status, user_id) = login_status_from_req(&req).await;
+    let (login_status, user_id) = login_status_from_req(&req).await?;
     if login_status == FedCMLoginStatus::LoggedOut {
         return Ok(HttpResponse::Unauthorized()
             .insert_header(FedCMLoginStatus::LoggedOut.as_header_pair())
@@ -418,20 +418,21 @@ fn client_origin_header(
     ))
 }
 
+/// An error means that the database could not tell. The answer must have no login status header then,
+/// or the browser would remember the user as logged-out.
 #[inline(always)]
-async fn login_status_from_req(req: &HttpRequest) -> (FedCMLoginStatus, String) {
+async fn login_status_from_req(
+    req: &HttpRequest,
+) -> Result<(FedCMLoginStatus, String), ErrorResponse> {
     match ApiCookie::from_req(req, COOKIE_SESSION_FED_CM) {
         None => {
             debug!("FedCM session cookie not found -> user_id is logged-out",);
-            (FedCMLoginStatus::LoggedOut, String::default())
+            Ok((FedCMLoginStatus::LoggedOut, String::default()))
         }
         Some(sid) => {
-            let session = match Session::find(sid).await {
-                Ok(s) => s,
-                Err(_) => {
-                    debug!("FedCM session not found -> user_id is logged-out",);
-                    return (FedCMLoginStatus::LoggedOut, String::default());
-                }
+            let Some(session) = Session::find_opt(sid).await? else {
+                debug!("FedCM session not found -> user_id is logged-out",);
+                return Ok((FedCMLoginStatus::LoggedOut, String::default()));
             };
 
             if session.is_valid(
@@ -439,19 +440,19 @@ async fn login_status_from_req(req: &HttpRequest) -> (FedCMLoginStatus, String) 
                 real_ip_from_req(req).ok(),
                 req.path(),
             ) {
-                (
+                Ok((
                     FedCMLoginStatus::LoggedIn,
                     session.user_id.unwrap_or_default(),
-                )
+                ))
             } else {
                 debug!(
                     "FedCM session is invalid -> user_id {:?} is logged-out",
                     session.user_id
                 );
-                (
+                Ok((
                     FedCMLoginStatus::LoggedOut,
                     session.user_id.unwrap_or_default(),
-                )
+                ))
             }
         }
     }

@@ -527,7 +527,15 @@ LIMIT $3"#;
         // We will stick to the WWW-Authenticate header for now and use duplicated code from
         // some OAuth2 api for now until the spec has settled on an error behavior.
         debug!("Looking up FedCM user_id {user_id}");
-        let slf = Self::find(user_id).await.map_err(|_| {
+        let slf = Self::find(user_id).await.map_err(|err| {
+            if err.is_database_failure() {
+                // this says nothing about the user, the details are only for the logs
+                error!(?err, "Error looking up the FedCM user");
+                return ErrorResponse::new(
+                    ErrorResponseType::Database,
+                    "The user can currently not be checked, please try again later",
+                );
+            }
             debug!("FedCM user not found");
             ErrorResponse::new(
                 ErrorResponseType::WWWAuthenticate("user-not-found".to_string()),

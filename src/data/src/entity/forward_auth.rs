@@ -63,16 +63,26 @@ impl ForwardAuthSession {
         }
     }
 
+    /// `None` without a usable cookie or if the session does not exist. It is an error if the
+    /// database could not tell.
     #[inline]
-    pub async fn from_cookie(req: &HttpRequest, danger_insecure: bool) -> Option<Self> {
+    pub async fn from_cookie(
+        req: &HttpRequest,
+        danger_insecure: bool,
+    ) -> Result<Option<Self>, ErrorResponse> {
+        let Some(sid) = Self::sid_from_cookie(req, danger_insecure) else {
+            return Ok(None);
+        };
+        let session = Session::find_opt(sid).await?;
+        Ok(session.map(|inner| Self { inner }))
+    }
+
+    #[inline]
+    fn sid_from_cookie(req: &HttpRequest, danger_insecure: bool) -> Option<String> {
         let cookie = req.cookie(Self::cookie_name(danger_insecure))?;
         let decoded = base64_decode(cookie.value()).ok()?;
         let decrypted = EncValue::try_from_bytes(decoded).ok()?.decrypt().ok()?;
-        let sid = String::from_utf8_lossy(decrypted.as_ref());
-
-        let session = Session::find(sid.to_string()).await.ok()?;
-
-        Some(Self { inner: session })
+        Some(String::from_utf8_lossy(decrypted.as_ref()).to_string())
     }
 
     #[inline]

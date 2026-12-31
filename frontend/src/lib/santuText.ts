@@ -290,6 +290,16 @@ export function useSantu(): typeof pl {
     return useLang() === 'pl' ? pl : en;
 }
 
+// Why a page has nothing to show. Without a sentence from `santuErrors.ts`, the text of the server is
+// a technical one.
+export function loadError(res: { status: number; error?: { message: string } }): string {
+    const s = useSantu();
+    if (res.status >= 500) {
+        return s.errorServer;
+    }
+    return ((!res.status || res.status === 429) && res.error?.message) || s.genericError;
+}
+
 // The errors of the open registration (`post_users_register_handle`) are English only.
 export function registerError(message: string): string {
     const s = useSantu();

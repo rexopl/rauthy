@@ -6,6 +6,7 @@
     import { useSession } from '$state/session.svelte';
     import { fetchGet } from '$api/fetch';
     import Events from '$lib5/admin/events/Events.svelte';
+    import { useSantu } from '$lib5/santuText';
     import { initI18nAdmin, useI18nAdmin } from '$state/i18n_admin.svelte';
 
     let {
@@ -17,6 +18,7 @@
     initI18nAdmin();
 
     let ta = useI18nAdmin();
+    let s = useSantu();
     let session = useSession('admin');
 
     let innerWidth: undefined | number = $state();
@@ -55,7 +57,14 @@
     <title>Rauthy Admin</title>
 </svelte:head>
 
-{#if mfaReqErr}
+{#if session.error()}
+    <div class="noAdmin">
+        <div>
+            <div class="text" role="alert">{session.error()}</div>
+            <Button onclick={session.retry} isLoading={session.isRetrying()}>{s.retry}</Button>
+        </div>
+    </div>
+{:else if mfaReqErr}
     <div class="noAdmin">
         <div>
             <div class="text">

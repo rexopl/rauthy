@@ -175,14 +175,17 @@ test('login: a 401 still asks for the password, then calls it wrong', async t =>
     assert.equal(await password(page).inputValue(), 'moje-dobre-haslo');
 });
 
-const account = (t, user, api) => {
+const account = (t, user, api) => openAccount(t, 'account', '/account', user, api);
+// the other pages of somebody who is logged in need the same answers
+const openAccount = (t, template, url, user, api) => {
     const json = body => ({ json: body });
-    return open(t, 'account', '/account', (method, path, request) => {
+    return open(t, template, url, (method, path, request) => {
         const own = api(method, path, request);
         if (own) return own;
         if (path === '/oidc/sessioninfo') {
             const exp = later();
-            return json({ user_id: 'u1', roles: 'user', state: 'Auth', csrf_token: 'c', exp });
+            const roles = 'user,rauthy_admin';
+            return json({ user_id: 'u1', roles, state: 'Auth', csrf_token: 'c', exp });
         }
         if (path === '/users/u1') {
             return json({
@@ -597,16 +600,90 @@ test('account: without a network it says so instead of sending to the login', as
     assert.equal(new URL(page.url()).pathname, '/auth/v1/account');
 });
 
-for (const status of [401, 500]) {
+// not `waitForURL`: for a 401, `fetch.ts` reloads the page as well, which aborts one of the two
+// navigations
+async function sentToLogin(page) {
+    for (let i = 0; i < 80 && !page.url().includes('/oidc/authorize?'); i++) {
+        await page.waitForTimeout(100);
+    }
+    assert.match(page.url(), /\/oidc\/authorize\?/);
+}
+
+for (const status of [401, 404]) {
     test(`account: a ${status} for the user still sends to the login`, async t => {
         const page = await account(t, {}, (method, path) =>
             path === '/users/u1' ? json({ error: 'x', message: 'x' }, status) : undefined,
         );
-        // not `waitForURL`: for a 401, `fetch.ts` reloads the page as well, which aborts one of
-        // the two navigations
-        for (let i = 0; i < 80 && !page.url().includes('/oidc/authorize?'); i++) {
-            await page.waitForTimeout(100);
+        await sentToLogin(page);
+    });
+}
+
+const retry = page => page.getByRole('button', { name: /Spróbuj ponownie|Try again/ });
+
+// Opens a page while `broken` cannot be loaded, and looks at every page it opens after that.
+// The answer comes from `state.answer` until it is `undefined`.
+async function openBroken(t, template, url, broken, answer) {
+    const state = { answer, asked: 0, opened: [] };
+    const page = await openAccount(t, template, url, {}, (method, path) => {
+        if (path === broken) {
+            state.asked++;
+            return state.answer?.();
         }
-        assert.match(page.url(), /\/oidc\/authorize\?/);
+    });
+    page.on('request', r => r.isNavigationRequest() && state.opened.push(r.url()));
+    return { page, state };
+}
+
+const databaseError = () => json({ error: 'Database', message: 'technical text' }, 500);
+
+for (const [template, url, broken, ready] of [
+    ['account', '/account', '/oidc/sessioninfo', page => page.getByText('rodzic@example.com')],
+    ['account', '/account', '/users/u1', page => page.getByText('rodzic@example.com')],
+    ['admin', '/admin', '/oidc/sessioninfo', page => page.locator('nav')],
+    [
+        'device',
+        '/device?code=K7QM2XPD',
+        '/oidc/sessioninfo',
+        page => page.locator('input[name=userCode]'),
+    ],
+]) {
+    for (const [name, answer, expected] of [
+        ['500', databaseError, SERVER],
+        ['502', badGateway, SERVER],
+        ['no network', () => 'offline', OFFLINE],
+        ['429', tooMany, TOO_MANY],
+    ]) {
+        test(`${url}, ${name} for ${broken}: told on the page, which can try again`, async t => {
+            const { page, state } = await openBroken(t, template, url, broken, answer);
+            await alert(page).filter({ hasText: expected }).waitFor();
+            // neither reloads itself nor sends away to the login
+            await page.waitForTimeout(500);
+            assert.equal(state.asked, 1);
+
+            await retry(page).click();
+            await page.waitForFunction(() => !document.querySelector('button[disabled]'));
+            await alert(page).filter({ hasText: expected }).waitFor();
+            assert.equal(state.asked, 2);
+            assert.doesNotMatch(await page.locator('body').innerText(), /technical text/);
+
+            state.answer = undefined;
+            await retry(page).click();
+            await ready(page).first().waitFor();
+            assert.equal(await alert(page).count(), 0);
+            assert.deepEqual(state.opened, []);
+        });
+    }
+}
+
+for (const [template, url] of [
+    ['account', '/account'],
+    ['admin', '/admin'],
+    ['device', '/device'],
+]) {
+    test(`${url} without a session still goes to the login`, async t => {
+        const { page } = await openBroken(t, template, url, '/oidc/sessioninfo', () =>
+            json({ error: 'Unauthorized', message: 'x' }, 401),
+        );
+        await sentToLogin(page);
     });
 }

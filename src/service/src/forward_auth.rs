@@ -46,7 +46,8 @@ pub async fn get_forward_auth_client(
     let client = get_client_validated(client_id, &origin).await?;
     client.validate_enabled()?;
 
-    let session = match ForwardAuthSession::from_cookie(&req, params.danger_cookie_insecure).await {
+    let session = match ForwardAuthSession::from_cookie(&req, params.danger_cookie_insecure).await?
+    {
         None => {
             debug!("No session found");
             None

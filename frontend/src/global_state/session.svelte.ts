@@ -1,5 +1,6 @@
 import { fetchGet } from '$api/fetch';
 import type { SessionInfoResponse } from '$api/types/session';
+import { loadError } from '$lib5/santuText';
 import { isBrowser, redirectToLogin } from '$utils/helpers';
 
 // Delegated group-admin role grammar. A role named exactly `rauthy_admin`
@@ -66,23 +67,44 @@ function managedGroupsFor(roles: string | undefined, allGroups: string[]): strin
 }
 
 let _session: undefined | SessionInfoResponse = $state();
+let _error = $state('');
+let _isRetrying = $state(false);
+
+async function load(redirectState: 'admin' | 'account') {
+    let res = await fetchGet<SessionInfoResponse>(
+        '/auth/v1/oidc/sessioninfo',
+        'json',
+        'noRedirect',
+    );
+    if (res.status === 401) {
+        redirectToLogin(redirectState);
+    }
+    // Only a 401 means that there is no session. After anything else it is probably still there.
+    _error = res.body || res.status === 401 ? '' : loadError(res);
+    _session = res.body;
+    // TODO should we maybe start an interval for keep-alive?
+}
 
 export function useSession(redirectState: 'admin' | 'account') {
     if (!_session && isBrowser()) {
-        fetchGet<SessionInfoResponse>('/auth/v1/oidc/sessioninfo', 'json', 'noRedirect').then(
-            res => {
-                if (res.status === 401) {
-                    redirectToLogin(redirectState);
-                }
-                _session = res.body;
-                // TODO should we maybe start an interval for keep-alive?
-            },
-        );
+        load(redirectState);
     }
 
     return {
         get(): undefined | SessionInfoResponse {
             return _session;
+        },
+        // what to tell the user if the session could not be loaded, empty otherwise
+        error(): string {
+            return _error;
+        },
+        async retry() {
+            _isRetrying = true;
+            await load(redirectState);
+            _isRetrying = false;
+        },
+        isRetrying(): boolean {
+            return _isRetrying;
         },
         set(session: SessionInfoResponse) {
             _session = session;

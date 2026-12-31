@@ -10,7 +10,7 @@
     import { useSession } from '$state/session.svelte';
     import SantuPage from '$lib5/SantuPage.svelte';
     import Button from '$lib5/button/Button.svelte';
-    import { useSantu } from '$lib5/santuText';
+    import { loadError, useSantu } from '$lib5/santuText';
     import type { SessionInfoResponse } from '$api/types/session.ts';
 
     let t = useI18n();
@@ -21,6 +21,7 @@
     let webIdData: undefined | WebIdResponse = $state();
     let isReady = $state(false);
     let err = $state('');
+    let isLoading = $state(false);
 
     $effect(() => {
         let info = session.get();
@@ -32,19 +33,23 @@
     async function fetchInfo(s: SessionInfoResponse) {
         const userId = s.user_id;
         if (userId) {
+            isLoading = true;
             let res = await Promise.all([
                 fetchGet<UserResponse>(`/auth/v1/users/${userId}`),
                 fetchGet<WebIdResponse>(`/auth/v1/users/${userId}/webid/data`),
             ]);
+            isLoading = false;
 
+            const status = res[0].status;
             if (res[0].body) {
                 user = res[0].body;
-            } else if (!res[0].status) {
-                // the login page would not be reachable either
-                err = res[0].error?.message || '';
-                return;
-            } else {
+                err = '';
+            } else if (status >= 400 && status < 500 && status !== 429) {
                 redirectToLogin('account');
+            } else {
+                // says nothing about the session, and the login page would not work either
+                err = loadError(res[0]);
+                return;
             }
 
             if (res[1].body) {
@@ -63,6 +68,15 @@
             console.error('no user_id in session');
         }
     }
+
+    function retry() {
+        const info = session.get();
+        if (info) {
+            fetchInfo(info);
+        } else {
+            session.retry();
+        }
+    }
 </script>
 
 <svelte:head>
@@ -73,10 +87,10 @@
     <title>{t?.account.account || 'Account'} {user?.email}</title>
 </svelte:head>
 
-{#if err}
+{#if err || session.error()}
     <SantuPage title={t.account.account}>
-        <div class="santu-err" role="alert">{err}</div>
-        <Button onclick={() => window.location.reload()}>{s.retry}</Button>
+        <div class="santu-err" role="alert">{err || session.error()}</div>
+        <Button onclick={retry} isLoading={isLoading || session.isRetrying()}>{s.retry}</Button>
     </SantuPage>
 {:else}
     <Main>
