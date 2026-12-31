@@ -12,6 +12,7 @@
         "test:webauthn": "svelte-kit sync && node --test tests/webauthn-auth.node.mjs",
         "test:redirect-uri": "node --test tests/redirect-uri.node.mjs",
         "test:register-error": "node --test tests/register-error.node.mjs",
+        "test:account-menu": "node --test tests/account-menu.node.mjs",
         "test:too-many": "node --test tests/too-many-requests.node.mjs",
         "test:password-reset": "npm run build && node --test tests/password-reset.node.mjs",
         "test:login-errors": "npm run build && node --test tests/login-errors.node.mjs",

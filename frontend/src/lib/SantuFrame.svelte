@@ -12,6 +12,7 @@
     let showFrame = $derived(!page.url.pathname.includes('/admin'));
     // The account page has its own language selector, which also updates the saved user language.
     let isAccount = $derived(page.url.pathname.endsWith('/account'));
+    let site = $derived(pl ? 'https://santuos.com/' : 'https://santuos.com/en/');
     let nav = $derived([
         {
             href: pl ? 'https://santuos.com/system/' : 'https://santuos.com/en/system/',
@@ -39,11 +40,9 @@
                     {#each nav as item (item.href)}<a href={item.href}>{item.label}</a>{/each}
                     <a href="https://id.santuos.com/" aria-current="page">SantuOS ID</a>
                 </nav>
-                <a class="santu-logo" href="https://id.santuos.com/">SantuOS ID</a>
+                <a class="santu-logo" href={site} aria-label={s.home}>SantuOS</a>
                 <div class="santu-nav-right">
-                    {#if isAccount}
-                        <a class="santu-wide" href="https://id.santuos.com/family">{s.family}</a>
-                    {:else}
+                    {#if !isAccount}
                         <button
                             class="santu-lang santu-wide"
                             type="button"
@@ -58,8 +57,6 @@
                     <details class="santu-menu">
                         <summary aria-label={s.menu}><span></span><span></span></summary>
                         <div class="santu-menu-links">
-                            {#if isAccount}<a href="https://id.santuos.com/family">{s.family}</a
-                                >{/if}
                             {#each nav as item (item.href)}<a href={item.href}>{item.label}</a
                                 >{/each}
                             <div class="santu-menu-tools">
@@ -80,6 +77,13 @@
                 </div>
             </div>
         </header>
+        {#if isAccount}
+            <!-- same tabs as on /rodzina, so that both look like one place -->
+            <nav class="santu-tabs" aria-label="SantuOS ID">
+                <a href="https://id.santuos.com/rodzina?lang={pl ? 'pl' : 'en'}">{s.family}</a>
+                <a href="/auth/v1/account" aria-current="page">{s.account}</a>
+            </nav>
+        {/if}
         <div class="santu-content">{@render children()}</div>
         <footer class="santu-foot">
             <p>{s.tagline}</p>
@@ -282,6 +286,31 @@
     .santu-menu-tools .santu-lang {
         padding: 0;
     }
+    .santu-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        width: min(1000px, 100% - 48px);
+        margin: 28px auto 0;
+    }
+    .santu-tabs a,
+    .santu-tabs a:visited {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 20px;
+        border-radius: 99px;
+        color: var(--santu-ink);
+        text-decoration: none;
+        font-size: 16px;
+        font-weight: 500;
+        box-shadow: inset 0 0 0 1.5px var(--santu-mut);
+    }
+    .santu-tabs a[aria-current] {
+        color: var(--santu-bg);
+        background: var(--santu-ink);
+        box-shadow: none;
+    }
     .santu-foot {
         display: flex;
         flex-wrap: wrap;
@@ -312,6 +341,7 @@
         text-decoration: underline;
     }
     .santu-nav :focus-visible,
+    .santu-tabs :focus-visible,
     .santu-theme :global(button:focus-visible) {
         outline: 3px solid #ffc145;
         outline-offset: 3px;

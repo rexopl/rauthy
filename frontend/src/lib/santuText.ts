@@ -9,6 +9,8 @@ const pl = {
     search: 'Wyszukiwarka',
     messenger: 'Komunikator',
     family: 'Rodzina',
+    account: 'Twoje konto',
+    home: 'SantuOS, strona główna',
     menu: 'Menu',
     footer: 'Stopka',
     tagline: 'SantuOS ID: jedno konto rodzica. Wersja alfa.',
@@ -92,7 +94,6 @@ const pl = {
     details: 'Szczegóły błędu',
     // start page
     startTitle: 'Konto rodzica',
-    admin: 'Administracja',
     // device code
     deviceTitle: 'Połącz urządzenie',
     deviceLead: 'Wpisz kod, który widzisz na urządzeniu.',
@@ -156,6 +157,8 @@ const en: typeof pl = {
     search: 'Search',
     messenger: 'Messenger',
     family: 'Family',
+    account: 'Your account',
+    home: 'SantuOS, home page',
     menu: 'Menu',
     footer: 'Footer',
     tagline: 'SantuOS ID: one account for the parent. Alpha version.',
@@ -230,7 +233,6 @@ const en: typeof pl = {
     retry: 'Try again',
     details: 'Error details',
     startTitle: 'Parent account',
-    admin: 'Administration',
     deviceTitle: 'Connect a device',
     deviceLead: 'Enter the code shown on the device.',
     deviceCode: 'Code from the device',
