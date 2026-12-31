@@ -1,5 +1,7 @@
+use crate::error_page::ErrorPage;
 use actix_web::{
-    Error, HttpMessage,
+    Error, HttpMessage, ResponseError,
+    body::EitherBody,
     dev::{Service, ServiceRequest, ServiceResponse, Transform, forward_ready},
     http,
 };
@@ -27,7 +29,7 @@ where
     S::Future: 'static,
     B: 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse<EitherBody<B>>;
     type Error = Error;
     type Transform = PrincipalMiddleware<S>;
     type InitError = ();
@@ -50,7 +52,7 @@ where
     S::Future: 'static,
     B: 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse<EitherBody<B>>;
     type Error = Error;
     type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
 
@@ -60,24 +62,48 @@ where
         let service = Rc::clone(&self.service);
 
         Box::pin(async move {
-            if req.path().starts_with("/auth/v1/_app/") || req.path() == "/auth/v1/" {
-                return service.call(req).await;
+            // Must be decided first, the request is gone afterwards.
+            let error_page = ErrorPage::for_request(&req);
+
+            if !(req.path().starts_with("/auth/v1/_app/") || req.path() == "/auth/v1/") {
+                let mut principal = Principal {
+                    session: None,
+                    api_key: get_api_key_from_headers(&req).await?,
+                    roles: vec![],
+                };
+
+                match get_session_from_cookie(&req).await {
+                    Ok(Some(s)) => {
+                        principal.roles = s.roles_as_vec().unwrap_or_default();
+                        principal.session = Some(s);
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        return match error_page {
+                            Some(page) if err.status_code().is_server_error() => {
+                                let resp = page.build(err.status_code(), &err).await;
+                                Ok(req.into_response(resp).map_into_right_body())
+                            }
+                            _ => Err(err.into()),
+                        };
+                    }
+                }
+
+                req.extensions_mut().insert(principal);
             }
 
-            let mut principal = Principal {
-                session: None,
-                api_key: get_api_key_from_headers(&req).await?,
-                roles: vec![],
-            };
+            let res = service.call(req).await?;
 
-            if let Some(s) = get_session_from_cookie(&req).await? {
-                principal.roles = s.roles_as_vec().unwrap_or_default();
-                principal.session = Some(s);
+            // The same for a handler that failed. Only errors, not every response with such a status,
+            // because some handlers build a complete one on their own.
+            if let Some(page) = error_page
+                && res.status().is_server_error()
+                && let Some(err) = res.response().error()
+            {
+                let resp = page.build(res.status(), err).await;
+                return Ok(res.into_response(resp).map_into_right_body());
             }
-
-            req.extensions_mut().insert(principal);
-
-            service.call(req).await
+            Ok(res.map_into_left_body())
         })
     }
 }

@@ -58,7 +58,7 @@ const templates = {
 };
 
 // `api(method, path)` returns what to answer with, or nothing for the default
-async function open(t, template, url, api) {
+async function open(t, template, url, api, { tpl = {}, ...options } = {}) {
     const html = await readFile(
         new URL(`../../templates/html/${template}.html`, import.meta.url),
         'utf8',
@@ -66,6 +66,7 @@ async function open(t, template, url, api) {
     const context = await browser.newContext({
         serviceWorkers: 'block',
         viewport: { width: 1366, height: 768 },
+        ...options,
     });
     t.after(() => context.close());
     // a missing message should not take the 30 seconds of the default
@@ -99,7 +100,7 @@ async function open(t, template, url, api) {
                 body: html
                     .replace('{{lang}}', 'pl')
                     .replace(/\{%- for tpl in templates -%\}[\s\S]*?\{%- endfor %\}/, () =>
-                        Object.entries(templates)
+                        Object.entries({ ...templates, ...tpl })
                             .map(([id, v]) => `<template id="${id}">${v}</template>`)
                             .join(''),
                     ),
@@ -686,4 +687,158 @@ for (const [template, url] of [
         );
         await sentToLogin(page);
     });
+}
+
+// The way back from the login. `answers` has what the server says to each of the two requests, the
+// default is a login that works.
+async function openCallback(t, answers, query = 'code=used-once&state=account') {
+    const seen = { token: 0, xsrf: 0, opened: [] };
+    const page = await open(t, 'oidc/callback', `/oidc/callback?${query}`, (method, path) => {
+        if (path === '/oidc/token') {
+            seen.token++;
+            return (answers.token ?? (() => json({ access_token: 'a' })))();
+        }
+        if (path === '/oidc/sessioninfo/xsrf') {
+            seen.xsrf++;
+            return (answers.xsrf ?? (() => json({ csrf_token: 'c' })))();
+        }
+    });
+    page.on('request', r => r.isNavigationRequest() && seen.opened.push(r.url()));
+    return { page, seen };
+}
+
+const opened = async (page, seen) => {
+    for (let i = 0; i < 80 && !seen.opened.length; i++) {
+        await page.waitForTimeout(100);
+    }
+    assert.equal(seen.opened.length, 1);
+    return new URL(seen.opened[0]);
+};
+const failed = page => page.getByRole('heading', { name: 'Nie udało się zalogować' }).waitFor();
+const backToLogin = page => page.getByRole('button', { name: 'Wróć do logowania' });
+const FROM_START = /Zacznij jeszcze raz od logowania\./;
+const refused = () => json({ error: 'Unauthorized', message: 'technical text' }, 401);
+const cutOff = () => ({ status: 200, contentType: 'application/json', body: '{"access' });
+
+for (const [name, answer, expected] of [
+    ['500', databaseError, SERVER],
+    ['502', badGateway, SERVER],
+    ['empty 500', () => ({ status: 500, body: '' }), SERVER],
+    ['no network', () => 'offline', OFFLINE],
+    ['429', tooMany, TOO_MANY],
+    ['cut off 200', cutOff, /Coś poszło nie tak\./],
+    ['used code', refused, FROM_START],
+]) {
+    test(`callback, ${name} for the code: only a new login, never the same code`, async t => {
+        const { page, seen } = await openCallback(t, { token: answer });
+        await failed(page);
+        await alert(page).filter({ hasText: expected }).waitFor();
+        assert.doesNotMatch(
+            await page.locator('body').innerText(),
+            /Database|Unauthorized|technical text|Bad gateway/,
+        );
+        assert.equal(await retry(page).count(), 0);
+        // nothing happens by itself
+        await page.waitForTimeout(500);
+        assert.deepEqual(seen, { token: 1, xsrf: 0, opened: [] });
+
+        await backToLogin(page).click();
+        const url = await opened(page, seen);
+        assert.equal(url.pathname, '/auth/v1/oidc/authorize');
+        assert.equal(url.searchParams.get('state'), 'account');
+        assert.equal(url.searchParams.get('code'), null);
+        assert.equal(seen.token, 1);
+    });
+}
+
+for (const [name, answer, expected] of [
+    ['500', databaseError, SERVER],
+    ['502', badGateway, SERVER],
+    ['no network', () => 'offline', OFFLINE],
+    ['429', tooMany, TOO_MANY],
+    ['cut off 200', cutOff, /Coś poszło nie tak\./],
+]) {
+    test(`callback, ${name} after the code: tries again without the code`, async t => {
+        const answers = { xsrf: answer };
+        const { page, seen } = await openCallback(t, answers);
+        await failed(page);
+        await alert(page).filter({ hasText: expected }).waitFor();
+        assert.equal(await backToLogin(page).count(), 0);
+
+        await retry(page).click();
+        await page.waitForFunction(() => !document.querySelector('button[disabled]'));
+        await alert(page).filter({ hasText: expected }).waitFor();
+        assert.deepEqual(seen, { token: 1, xsrf: 2, opened: [] });
+
+        answers.xsrf = undefined;
+        await retry(page).click();
+        assert.equal((await opened(page, seen)).pathname, '/auth/v1/account');
+        assert.equal(seen.token, 1);
+    });
+}
+
+test('callback: a refused session needs a new login', async t => {
+    const { page, seen } = await openCallback(t, { xsrf: refused });
+    await alert(page).filter({ hasText: FROM_START }).waitFor();
+    assert.equal(await retry(page).count(), 0);
+    await backToLogin(page).click();
+    assert.equal((await opened(page, seen)).pathname, '/auth/v1/oidc/authorize');
+});
+
+test('callback: without a code there is a way to the login', async t => {
+    const { page, seen } = await openCallback(t, {}, 'x=1');
+    await alert(page).filter({ hasText: FROM_START }).waitFor();
+    assert.equal(seen.token, 0);
+    await backToLogin(page).click();
+    assert.equal((await opened(page, seen)).searchParams.get('state'), 'account');
+});
+
+for (const [state, target] of [
+    ['account', '/auth/v1/account'],
+    ['admin', '/auth/v1/admin/users'],
+    ['device?code=K7QM2XPD', '/auth/v1/device?code=K7QM2XPD'],
+]) {
+    test(`callback: "${state}" is kept, with and without an error`, async t => {
+        const query = `code=used-once&state=${encodeURIComponent(state)}`;
+        const good = await openCallback(t, {}, query);
+        const url = await opened(good.page, good.seen);
+        assert.equal(url.pathname + url.search, target);
+        assert.deepEqual([good.seen.token, good.seen.xsrf], [1, 1]);
+
+        const bad = await openCallback(t, { token: databaseError }, query);
+        await backToLogin(bad.page).click();
+        assert.equal((await opened(bad.page, bad.seen)).searchParams.get('state'), state);
+    });
+}
+
+// The server sends this page instead of the one that was opened, while the database is down. The
+// theme comes from the database as well, so it is missing here, like in all of these tests.
+for (const [template, url] of [
+    ['error', '/account'],
+    ['error', '/admin'],
+    ['error/error', '/oidc/logout'],
+    ['error/error/error', '/admin/config/argon2'],
+]) {
+    for (const [colorScheme, background] of [
+        ['light', 'rgb(249, 248, 245)'],
+        ['dark', 'rgb(9, 17, 21)'],
+    ]) {
+        test(`error page for ${url}, ${colorScheme}: readable and can try again`, async t => {
+            const tpl = {
+                tpl_status_code: '500 Internal Server Error',
+                tpl_error_text: 'technical text',
+            };
+            const page = await open(t, template, url, () => undefined, { tpl, colorScheme });
+            await page.getByText(SERVER).waitFor();
+            assert.doesNotMatch(await page.locator('body').innerText(), /technical text/);
+            await page.locator('header.santu-header').waitFor();
+            const color = locator => locator.evaluate(e => getComputedStyle(e).backgroundColor);
+            assert.equal(await color(page.locator('body')), background);
+            assert.equal(await color(retry(page)), 'rgb(255, 193, 69)');
+
+            const reload = page.waitForRequest(r => r.isNavigationRequest());
+            await retry(page).click();
+            assert.equal(new URL((await reload).url()).pathname, `/auth/v1${url}`);
+        });
+    }
 }

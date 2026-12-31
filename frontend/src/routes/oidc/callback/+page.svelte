@@ -2,14 +2,23 @@
     import {
         deleteVerifierFromStorage,
         getVerifierFromStorage,
+        redirectToLogin,
         saveCsrfToken,
     } from '$utils/helpers.js';
     import { onMount } from 'svelte';
     import { CLIENT_ID, REDIRECT_URI_SUCCESS, REDIRECT_URI_SUCCESS_ACC } from '$utils/constants.js';
     import { useParam } from '$state/param.svelte';
-    import { errorFromResponse, send } from '$api/fetch';
+    import { handleResponse, type IResponse, send } from '$api/fetch';
+    import type { SessionInfoResponse } from '$api/types/session';
+    import Button from '$lib5/button/Button.svelte';
+    import SantuPage from '$lib5/SantuPage.svelte';
+    import { loadError, useSantu } from '$lib5/santuText';
 
+    let s = useSantu();
     let err = $state('');
+    let isLoading = $state(false);
+    // Only set after the code has been exchanged. From there on, trying again is harmless.
+    let accessToken = $state('');
 
     let pCode = useParam('code');
     let pState = useParam('state');
@@ -18,6 +27,7 @@
         let code = pCode.get();
         if (!code) {
             console.error('no `code` given');
+            err = s.errorLead;
             return;
         }
 
@@ -29,74 +39,106 @@
         data.append('code_verifier', getVerifierFromStorage());
 
         // get and save the tokens
-        let resToken = await send('/auth/v1/oidc/token', {
-            method: 'POST',
-            headers: {
-                'Content-type': 'application/x-www-form-urlencoded',
-                Accept: 'application/json',
-            },
-            body: data,
-        });
-        // a whole HTML page or nothing instead of JSON
-        if (resToken.status === 429 || !resToken.status) {
-            err = (await errorFromResponse(resToken)).message;
-            return;
+        let res = await handleResponse<{ access_token?: string }>(
+            await send('/auth/v1/oidc/token', {
+                method: 'POST',
+                headers: {
+                    'Content-type': 'application/x-www-form-urlencoded',
+                    Accept: 'application/json',
+                },
+                body: data,
+            }),
+            'noRedirect',
+        );
+        if (res.body?.access_token) {
+            accessToken = res.body.access_token;
+            await finish();
+        } else {
+            // The code works only once, and after an error it is unknown if it has been used already.
+            // It must never be sent again, only a new login helps.
+            fail(res);
         }
-        let body = await resToken.json();
-        if (body.error) {
-            err = body.error.toString();
-        } else if (body.access_token) {
-            // // Save the access token in case we need to fetch a fresh CSRF token
-            // saveAccessToken(body.access_token);
-            // // ID Token is saved for the automatic logout with 'token_hint'
-            // if (body.id_token) {
-            //     saveIdToken(body.id_token);
-            // }
+    });
 
-            let resXsrf = await send('/auth/v1/oidc/sessioninfo/xsrf', {
+    async function finish() {
+        // // Save the access token in case we need to fetch a fresh CSRF token
+        // saveAccessToken(body.access_token);
+        // // ID Token is saved for the automatic logout with 'token_hint'
+        // if (body.id_token) {
+        //     saveIdToken(body.id_token);
+        // }
+
+        isLoading = true;
+        let res = await handleResponse<SessionInfoResponse>(
+            await send('/auth/v1/oidc/sessioninfo/xsrf', {
                 method: 'GET',
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'application/json',
-                    Authorization: `Bearer ${body.access_token}`,
+                    Authorization: `Bearer ${accessToken}`,
                 },
-            });
-            if (resXsrf.status === 429 || !resXsrf.status) {
-                err = (await errorFromResponse(resXsrf)).message;
-                return;
-            }
-            let info = await resXsrf.json();
-            if (info.csrf_token) {
-                saveCsrfToken(info.csrf_token);
-            } else {
-                err = info.toString();
-                return;
-            }
+            }),
+            'noRedirect',
+        );
+        isLoading = false;
 
-            deleteVerifierFromStorage();
-
-            let redirectTo = window.location.origin + REDIRECT_URI_SUCCESS;
-            let state = pState.get();
-            if (state) {
-                if (state === 'account') {
-                    redirectTo = window.location.origin + REDIRECT_URI_SUCCESS_ACC;
-                } else if (state.startsWith('device')) {
-                    redirectTo = `${window.location.origin}/auth/v1/${state}`;
-                }
+        if (!res.body?.csrf_token) {
+            if (isRefused(res)) {
+                accessToken = '';
             }
-            window.location.replace(redirectTo);
-        } else {
-            err = '';
+            fail(res);
+            return;
         }
-    });
+        err = '';
+        saveCsrfToken(res.body.csrf_token);
+        deleteVerifierFromStorage();
+
+        let redirectTo = window.location.origin + REDIRECT_URI_SUCCESS;
+        let state = pState.get();
+        if (state) {
+            if (state === 'account') {
+                redirectTo = window.location.origin + REDIRECT_URI_SUCCESS_ACC;
+            } else if (state.startsWith('device')) {
+                redirectTo = `${window.location.origin}/auth/v1/${state}`;
+            }
+        }
+        window.location.replace(redirectTo);
+    }
+
+    // The server has understood the request and said no, asking again would not change it.
+    function isRefused(res: IResponse<unknown>): boolean {
+        return res.status >= 400 && res.status < 500 && res.status !== 429;
+    }
+
+    function fail(res: IResponse<unknown>) {
+        console.error(res.status, res.error);
+        err = isRefused(res) ? s.errorLead : loadError(res);
+    }
+
+    // Not a link to the account: the session may exist already, but without its CSRF token here.
+    function login() {
+        const state = pState.get();
+        if (state === 'admin') {
+            redirectToLogin(state);
+        } else if (state?.startsWith('device')) {
+            redirectToLogin(encodeURIComponent(state));
+        } else {
+            redirectToLogin('account');
+        }
+    }
 </script>
 
 <svelte:head>
-    <title>Callback</title>
+    <title>{s?.signIn || 'Callback'} • SantuOS ID</title>
 </svelte:head>
 
-{#if err}
-    <div class="err">
-        {err}
-    </div>
-{/if}
+<SantuPage title={err ? s.signInFailed : s.signingIn}>
+    {#if err}
+        <div class="santu-err" role="alert">{err}</div>
+        {#if accessToken}
+            <Button onclick={finish} {isLoading}>{s.retry}</Button>
+        {:else}
+            <Button onclick={login}>{s.toSignIn}</Button>
+        {/if}
+    {/if}
+</SantuPage>

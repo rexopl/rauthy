@@ -4,12 +4,20 @@
     import { useLang } from '$state/language.svelte';
     import { useSantu } from '$lib5/santuText';
     import ThemeSwitch from '$lib5/ThemeSwitch.svelte';
+    import { TPL_STATUS_CODE } from '$utils/constants';
+    import { isBrowser } from '$utils/helpers';
 
     let { children }: { children: Snippet } = $props();
     let pl = $derived(useLang() === 'pl');
     let s = $derived(useSantu());
+    // An error page is served under the address that failed, which may be one of the admin pages.
+    // Only that address: the frame stays mounted when the person moves on to another page.
+    const errorPath =
+        isBrowser() && document.getElementById(TPL_STATUS_CODE) ? page.url.pathname : undefined;
     // Do not change the administrative interface.
-    let showFrame = $derived(!page.url.pathname.includes('/admin'));
+    let showFrame = $derived(
+        page.url.pathname === errorPath || !page.url.pathname.includes('/admin'),
+    );
     // The account page has its own language selector, which also updates the saved user language.
     let isAccount = $derived(page.url.pathname.endsWith('/account'));
     let site = $derived(pl ? 'https://santuos.com/' : 'https://santuos.com/en/');

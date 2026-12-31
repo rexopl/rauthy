@@ -59,7 +59,7 @@ Unit tests can be run without any issues.
 | `api_types`    | Request/response types shared with the frontend                                            |
 | `error`        | `ErrorResponse` — the error type for all `Result`s in this repo                            |
 | `jwt`          | JWT/JWK handling (access tokens, signing keys)                                             |
-| `middlewares`  | actix middleware: `ip_blacklist`, `csrf_protection`, `principal`, `logging`                |
+| `middlewares`  | actix middleware: `ip_blacklist`, `csrf_protection`, `principal`, `logging`, `error_page`  |
 | `common`       | Shared utilities (base64, `get_rand`, IP extraction, …)                                    |
 | `macros`       | Proc macros                                                                                |
 | `notify`       | Slack / Matrix notification sending                                                        |

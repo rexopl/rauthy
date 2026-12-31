@@ -74,7 +74,8 @@ body {
     -webkit-font-smoothing: antialiased;
     line-height: 1.5rem;
     color: hsl(var(--text));
-    background-color: hsl(var(--bg));
+    /* the fallback is for error pages: the theme comes from the database as well */
+    background-color: hsl(var(--bg, 34 25% 97%));
     scroll-behavior: smooth;
     scrollbar-gutter: stable;
     overflow: auto;
@@ -92,6 +93,7 @@ body.theme-light {
 
 body.theme-dark {
     color-scheme: dark;
+    background-color: hsl(var(--bg, 200 40% 6%));
 }
 
 a,
