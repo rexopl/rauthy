@@ -121,7 +121,9 @@
     .santu-content > :global(main:not(#santu-page)) {
         padding-top: 28px;
     }
-    .santu-content :global(input:not([type='checkbox']):not([type='radio'])) {
+    /* the file input is hidden behind the picture, `:where` keeps the weight of the rule */
+    .santu-content
+        :global(input:not([type='checkbox']):not([type='radio']):not(:where([type='file']))) {
         min-height: 44px;
         padding: 10px 12px;
         color: var(--santu-ink);

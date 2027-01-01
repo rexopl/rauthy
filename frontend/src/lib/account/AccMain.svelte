@@ -15,6 +15,7 @@
     import { useParam } from '$state/param.svelte';
     import Tabs from '$lib5/tabs/Tabs.svelte';
     import Devices from '$lib5/devices/Devices.svelte';
+    import { forgetNewDevice } from '$lib5/devices/newDevice';
     import type { WebIdResponse } from '$api/types/web_id.ts';
     import IconLogout from '$icons/IconLogout.svelte';
     import IconUserGroup from '$icons/IconUserGroup.svelte';
@@ -118,6 +119,10 @@
     function pickTab(tab: string) {
         tabFromUrl = undefined;
         selected = tab;
+        // leaving the list ends the waiting for a new device
+        if (tab !== t.account.devices) {
+            forgetNewDevice();
+        }
     }
 
     $effect(() => {

@@ -125,6 +125,11 @@ const pl = {
     // device list of the account
     deviceState: 'Stan',
     deviceDisconnected: 'Odłączone',
+    deviceConnecting: 'Urządzenie się łączy…',
+    deviceLate:
+        'Nowego urządzenia jeszcze nie widać. Odśwież stronę za chwilę. Jeśli nadal go nie będzie, połącz je jeszcze raz z\u00a0nowym kodem.',
+    photoAdd: 'Dodaj zdjęcie',
+    photoChange: 'Zmień zdjęcie',
     // new e-mail address confirmed
     emailChangedTitle: 'E-mail zmieniony',
     emailChangedLead: 'Od teraz logujesz się adresem',
@@ -267,6 +272,11 @@ const en: typeof pl = {
     genericError: 'Something went wrong. Try again.',
     deviceState: 'State',
     deviceDisconnected: 'Disconnected',
+    deviceConnecting: 'Your device is connecting…',
+    deviceLate:
+        'The new device is not on the list yet. Reload this page in a moment. If it is still missing, connect it again with a new code.',
+    photoAdd: 'Add a photo',
+    photoChange: 'Change photo',
     emailChangedTitle: 'Email changed',
     emailChangedLead: 'From now on you sign in with',
     emailBefore: 'Previous address:',

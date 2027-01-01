@@ -15,12 +15,15 @@
         pictureId = $bindable(),
         size = 'medium',
         disableUpload,
+        // adds a button with this text below the picture, which opens the file choice
+        uploadLabel,
     }: {
         userId?: string;
         fallbackCharacters: string | undefined;
         pictureId?: string;
         size?: 'small' | 'medium' | 'large';
         disableUpload?: boolean;
+        uploadLabel?: string;
     } = $props();
 
     const id = genKey();
@@ -29,6 +32,7 @@
     let t = useI18n();
 
     let refDel: undefined | HTMLButtonElement = $state();
+    let refInput: undefined | HTMLInputElement = $state();
 
     let config = $derived(usePictureConfig().get());
 
@@ -211,63 +215,73 @@
     {/if}
 {/snippet}
 
-<div class="container">
-    {#if config?.upload_allowed && !disableUpload}
-        <form
-            class="avatar"
-            aria-dropeffect="move"
-            aria-label="Upload"
-            style:background-color={color}
-            style:width
-            {onmouseenter}
-            {onmouseleave}
-        >
-            <label
-                for={id}
-                aria-controls={id}
-                aria-disabled={isUploading}
+<div class="picture" class:labeled={!!uploadLabel}>
+    <div class="container">
+        {#if config?.upload_allowed && !disableUpload}
+            <form
+                class="avatar"
+                aria-dropeffect="move"
+                aria-label={uploadLabel ? undefined : 'Upload'}
+                style:background-color={color}
                 style:width
-                data-show={!isUploading && showUpload}
+                {onmouseenter}
+                {onmouseleave}
             >
-                <IconUpload {width} />
-            </label>
-            <input
-                tabindex="0"
-                {id}
-                type="file"
-                disabled={isUploading}
-                aria-label="Upload Picture"
-                aria-disabled={isUploading}
-                onfocusin={() => (showUpload = true)}
-                onfocusout={() => (showUpload = false)}
-                {accept}
-                bind:files
-            />
+                <label
+                    for={id}
+                    aria-controls={id}
+                    aria-disabled={isUploading}
+                    style:width
+                    data-show={!isUploading && showUpload}
+                >
+                    <IconUpload {width} />
+                </label>
+                <input
+                    bind:this={refInput}
+                    tabindex={uploadLabel ? -1 : 0}
+                    aria-hidden={uploadLabel ? true : undefined}
+                    {id}
+                    type="file"
+                    disabled={isUploading}
+                    aria-label="Upload Picture"
+                    aria-disabled={isUploading}
+                    onfocusin={() => (showUpload = true)}
+                    onfocusout={() => (showUpload = false)}
+                    {accept}
+                    bind:files
+                />
 
-            {#if errFileSize}
-                <div class="errLimit" style:width>
-                    {errFileSize}
+                {#if errFileSize}
+                    <div class="errLimit" style:width>
+                        {errFileSize}
+                    </div>
+                {/if}
+
+                {@render avatar()}
+            </form>
+
+            {#if size === 'large' && pictureId}
+                <div class="relative">
+                    <div class="delete">
+                        <Button bind:ref={refDel} invisible onclick={deletePicture}>
+                            <div title={t.common.delete}>
+                                <IconStop />
+                            </div>
+                        </Button>
+                    </div>
                 </div>
             {/if}
-
-            {@render avatar()}
-        </form>
-
-        {#if size === 'large' && pictureId}
-            <div class="relative">
-                <div class="delete">
-                    <Button bind:ref={refDel} invisible onclick={deletePicture}>
-                        <div title={t.common.delete}>
-                            <IconStop />
-                        </div>
-                    </Button>
-                </div>
-            </div>
+        {:else}
+            <span class="avatar" style:background-color={color} style:width style:height={width}>
+                {@render avatar()}
+            </span>
         {/if}
-    {:else}
-        <span class="avatar" style:background-color={color} style:width style:height={width}>
-            {@render avatar()}
-        </span>
+    </div>
+
+    {#if uploadLabel && config?.upload_allowed && !disableUpload}
+        <Button level={3} isDisabled={isUploading} onclick={() => refInput?.click()}>
+            {uploadLabel}
+        </Button>
     {/if}
 </div>
 
@@ -279,6 +293,7 @@
     input {
         margin: 0;
         padding: 0;
+        border: none;
         width: 0;
         height: 0;
         overflow: hidden;
@@ -319,6 +334,17 @@
         border-radius: 30%;
         overflow: clip;
         cursor: default;
+    }
+
+    .picture {
+        display: contents;
+    }
+
+    .picture.labeled {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
     }
 
     .container {

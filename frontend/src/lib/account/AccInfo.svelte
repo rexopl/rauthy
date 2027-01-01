@@ -20,6 +20,7 @@
     import type { PamUserResponse } from '$api/types/pam';
     import Template from '$lib5/Template.svelte';
     import type { OtpResponse } from '$api/types/otp';
+    import { useSantu } from '$lib5/santuText';
 
     let {
         user = $bindable(),
@@ -38,6 +39,7 @@
     } = $props();
 
     let t = useI18n();
+    let s = useSantu();
 
     let unlinkErr = $state(false);
     let showModal = $state(false);
@@ -143,6 +145,7 @@
             userId={user.id}
             bind:pictureId={user.picture_id}
             size="large"
+            uploadLabel={user.picture_id ? s.photoChange : s.photoAdd}
         />
     </div>
 

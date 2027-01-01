@@ -13,7 +13,12 @@
     import type { SessionResponse } from '$api/types/session.ts';
     import { fetchGet, fetchPost } from '$api/fetch';
     import { PATTERN_ALNUM } from '$utils/patterns';
-    import type { DeviceVerifyRequest, DeviceVerifyResponse } from '$api/types/device.ts';
+    import type {
+        DeviceResponse,
+        DeviceVerifyRequest,
+        DeviceVerifyResponse,
+    } from '$api/types/device.ts';
+    import { expectNewDevice } from '$lib5/devices/newDevice';
 
     let s = useSantu();
     let session: undefined | SessionResponse = $state();
@@ -84,6 +89,18 @@
             isLoading = false;
             return;
         }
+        // The list opened afterwards waits for a device which is not on it now. Ask before allowing,
+        // the device cannot be there earlier.
+        let userId = session?.user_id;
+        let known: undefined | string[];
+        if (deviceAccepted === 'accept' && userId) {
+            let list = await fetchGet<DeviceResponse[]>(
+                `/auth/v1/users/${userId}/devices`,
+                'json',
+                'noRedirect',
+            );
+            known = list.body?.map(d => d.id);
+        }
         let payload: DeviceVerifyRequest = {
             user_code: userCode,
             pow,
@@ -94,6 +111,9 @@
             scopes = res.body.scopes?.split(' ') || ['openid'];
         } else if (res.status === 202) {
             isAccepted = true;
+            if (userId && known) {
+                expectNewDevice(userId, known);
+            }
             setTimeout(() => {
                 window.location.replace('/auth/v1/account?v=devices');
             }, 2000);
