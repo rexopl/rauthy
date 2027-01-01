@@ -44,6 +44,15 @@ async fn exps() -> (i64, Option<i64>) {
     (device.access_exp, device.refresh_exp)
 }
 
+async fn revoke(way: u8, user_id: &str) {
+    match way {
+        0 => DeviceEntity::delete_refresh_tokens(DEVICE).await,
+        1 => RefreshTokenDevice::invalidate_all_for_user(user_id).await,
+        _ => RefreshTokenDevice::invalidate_all().await,
+    }
+    .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn test_finish_rotation() -> Result<(), Box<dyn Error>> {
     let dir = std::env::temp_dir().join(format!("rauthy-device-rotation-{}", std::process::id()));
@@ -156,6 +165,30 @@ BEGIN SELECT RAISE(ABORT, 'failure'); END"#,
     assert!(!exists("second").await);
     assert!(RefreshToken::find_opt(&unlinked).await.unwrap().is_none());
     assert_eq!(exps().await, (300, None));
+
+    // Every revocation ends an access which would still be valid, and never extends an old one.
+    let far = i64::MAX / 2;
+    for way in 0..3 {
+        DB::hql()
+            .execute(
+                "UPDATE devices SET access_exp = $1, refresh_exp = $1 WHERE id = $2",
+                params!(far, DEVICE),
+            )
+            .await?;
+        revoke(way, &user.id).await;
+        let (access_exp, refresh_exp) = exps().await;
+        assert!(access_exp <= chrono::Utc::now().timestamp(), "way {way}");
+        assert_eq!(refresh_exp, None, "way {way}");
+
+        DB::hql()
+            .execute(
+                "UPDATE devices SET access_exp = 300 WHERE id = $1",
+                params!(DEVICE),
+            )
+            .await?;
+        revoke(way, &user.id).await;
+        assert_eq!(exps().await, (300, None), "way {way}");
+    }
 
     let _ = DB::hql().shutdown().await;
     let _ = std::fs::remove_dir_all(dir);

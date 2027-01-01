@@ -10,6 +10,7 @@
     import LabeledValue from '$lib5/LabeledValue.svelte';
     import Button from '$lib5/button/Button.svelte';
     import { fetchDelete, fetchPut } from '$api/fetch';
+    import { useSantu } from '$lib5/santuText';
 
     let {
         device = $bindable(),
@@ -20,6 +21,11 @@
     } = $props();
 
     let t = useI18n();
+    let s = useSantu();
+
+    // No renewal and no access left. A device of an app without refresh tokens never has a renewal,
+    // but keeps its access until it expires.
+    let disconnected = $derived(!device.refresh_exp && device.access_exp <= Date.now() / 1000);
 
     let name = $state(untrack(() => device.name));
 
@@ -43,6 +49,7 @@
         };
         let res = await fetchDelete(`/auth/v1/users/${userId}/devices`, payload);
         if (!res.error) {
+            device.access_exp = Math.floor(Date.now() / 1000);
             device.refresh_exp = undefined;
         } else {
             console.error(res.error);
@@ -56,6 +63,9 @@
             <div class="device-head font-mono">
                 {device.name}
             </div>
+            {#if disconnected}
+                <div class="device-state font-label">{s.deviceDisconnected}</div>
+            {/if}
         </div>
     {/snippet}
 
@@ -89,9 +99,15 @@
                 {formatDateFromTs(device.created)}
             </LabeledValue>
 
-            <LabeledValue label={t.account.accessExp}>
-                {formatDateFromTs(device.access_exp)}
-            </LabeledValue>
+            {#if disconnected}
+                <LabeledValue label={s.deviceState}>
+                    {s.deviceDisconnected}
+                </LabeledValue>
+            {:else}
+                <LabeledValue label={t.account.accessExp}>
+                    {formatDateFromTs(device.access_exp)}
+                </LabeledValue>
+            {/if}
 
             {#if device.refresh_exp}
                 <LabeledValue label={t.account.accessRenew}>
@@ -123,6 +139,12 @@
     .device-header {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
+    }
+
+    .device-state {
+        margin: 3px 10px;
+        color: hsla(var(--text) / 0.9);
     }
 
     .device-head {

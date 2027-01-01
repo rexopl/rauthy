@@ -64,6 +64,19 @@
     let redirectUri = useParam('redirect_uri');
     let redirectUriValidated = $state('');
 
+    // The tab named by `?v=` wins over the default one, until the user picks another one.
+    const tabByParam: Record<string, string> = {
+        info: t.account.navInfo,
+        pam: 'PAM',
+        mfa: t.account.navMfa,
+        devices: t.account.devices,
+        edit: t.account.navEdit,
+        password: t.common.password,
+        webid: 'WebID',
+        other: t.account.other,
+    };
+    let tabFromUrl: undefined | string = tabByParam[useParam('v').get() || ''];
+
     let selected = $state(t.account.navInfo);
     let tabsWide = $derived.by(() => {
         let tabs = [];
@@ -85,14 +98,15 @@
 
     onMount(() => {
         fetchPamUser();
-
-        if (useParam('v').get() === 'devices') {
-            selected = t.account.devices;
-        }
     });
 
     $effect(() => {
-        if (viewModePhone || viewModeWideCompact) {
+        const isCompact = viewModePhone || viewModeWideCompact;
+        const tabs = isCompact ? tabsCompact : tabsWide;
+
+        if (tabFromUrl && tabs.includes(tabFromUrl)) {
+            selected = tabFromUrl;
+        } else if (isCompact) {
             selected = t.account.navInfo;
         } else if (pamUser) {
             selected = 'PAM';
@@ -101,8 +115,13 @@
         }
     });
 
+    function pickTab(tab: string) {
+        tabFromUrl = undefined;
+        selected = tab;
+    }
+
     $effect(() => {
-        if (!config) {
+        if (!config || tabFromUrl) {
             return;
         }
 
@@ -207,7 +226,7 @@
         </div>
 
         <div class="container containerPhone">
-            <Tabs tabs={tabsCompact} bind:selected />
+            <Tabs tabs={tabsCompact} bind:selected={() => selected, pickTab} />
 
             <div class="innerPhone">
                 {#if selected === t.account.navInfo}
@@ -255,7 +274,11 @@
             {/if}
 
             <div class="container">
-                <Tabs tabs={viewModeWideCompact ? tabsCompact : tabsWide} bind:selected center />
+                <Tabs
+                    tabs={viewModeWideCompact ? tabsCompact : tabsWide}
+                    bind:selected={() => selected, pickTab}
+                    center
+                />
 
                 <div class="inner">
                     {#if selected === t.account.navInfo}

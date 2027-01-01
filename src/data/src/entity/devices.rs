@@ -162,11 +162,16 @@ WHERE access_exp < $1 AND (refresh_exp < $1 OR refresh_exp is null)"#;
     /// Deletes all refresh tokens of this device and revokes its already issued access tokens.
     pub async fn delete_refresh_tokens(device_id: &str) -> Result<(), ErrorResponse> {
         let sql_tokens = "DELETE FROM refresh_tokens_devices WHERE device_id = $1";
-        let sql_upd = "UPDATE devices SET refresh_exp = null WHERE id = $1";
+        // The issued access tokens get revoked below, so the access ends now as well.
+        let sql_upd = r#"
+UPDATE devices
+SET refresh_exp = null, access_exp = CASE WHEN access_exp > $1 THEN $1 ELSE access_exp END
+WHERE id = $2"#;
+        let now = Utc::now().timestamp();
 
         if is_hiqlite() {
             let mut txn = Vec::with_capacity(2);
-            txn.push((sql_upd, params!(device_id)));
+            txn.push((sql_upd, params!(now, device_id)));
             txn.push((sql_tokens, params!(device_id)));
 
             for res in DB::hql().txn(txn).await? {
@@ -178,7 +183,7 @@ WHERE access_exp < $1 AND (refresh_exp < $1 OR refresh_exp is null)"#;
 
             // The update locks the device first, so a parallel refresh is either deleted right here
             // or fails in `Self::finish_rotation()`.
-            DB::pg_txn_append(&txn, sql_upd, &[&device_id]).await?;
+            DB::pg_txn_append(&txn, sql_upd, &[&now, &device_id]).await?;
             DB::pg_txn_append(&txn, sql_tokens, &[&device_id]).await?;
             txn.commit().await?;
         }

@@ -122,6 +122,9 @@ const pl = {
         offline_access: 'Stały dostęp, bez ponownego logowania',
     } as Record<string, string>,
     genericError: 'Coś poszło nie tak. Spróbuj ponownie.',
+    // device list of the account
+    deviceState: 'Stan',
+    deviceDisconnected: 'Odłączone',
     // new e-mail address confirmed
     emailChangedTitle: 'E-mail zmieniony',
     emailChangedLead: 'Od teraz logujesz się adresem',
@@ -262,6 +265,8 @@ const en: typeof pl = {
         offline_access: 'Lasting access, without signing in again',
     },
     genericError: 'Something went wrong. Try again.',
+    deviceState: 'State',
+    deviceDisconnected: 'Disconnected',
     emailChangedTitle: 'Email changed',
     emailChangedLead: 'From now on you sign in with',
     emailBefore: 'Previous address:',
