@@ -26,6 +26,14 @@ pub struct DeviceEntity {
     pub name: String,
 }
 
+/// The `id` of the refresh token a device has used for a token rotation
+#[derive(Debug, Clone, Copy)]
+pub enum UsedRefreshToken<'a> {
+    Device(&'a str),
+    /// An older one, which was saved without its device.
+    Unlinked(&'a str),
+}
+
 impl DeviceEntity {
     pub async fn insert(self) -> Result<(), ErrorResponse> {
         let sql = r#"
@@ -169,7 +177,7 @@ WHERE access_exp < $1 AND (refresh_exp < $1 OR refresh_exp is null)"#;
             let txn = cl.transaction().await?;
 
             // The update locks the device first, so a parallel refresh is either deleted right here
-            // or fails in `Self::update_exp()`.
+            // or fails in `Self::finish_rotation()`.
             DB::pg_txn_append(&txn, sql_upd, &[&device_id]).await?;
             DB::pg_txn_append(&txn, sql_tokens, &[&device_id]).await?;
             txn.commit().await?;
@@ -181,27 +189,75 @@ WHERE access_exp < $1 AND (refresh_exp < $1 OR refresh_exp is null)"#;
         Ok(())
     }
 
-    /// Updates the expirations after a token rotation. Returns `false` without changing anything,
-    /// if the device does not exist anymore or its renewal has been revoked in the meantime.
-    pub async fn update_exp(
+    /// Completes a token rotation: consumes the used refresh token and updates the expirations, both
+    /// or nothing. The new tokens must be saved already, but only be handed out for `true`.
+    ///
+    /// Returns `false` if the used token is gone, because of another refresh or a revocation, or if
+    /// the device does not exist anymore or its renewal has been revoked in the meantime.
+    pub async fn finish_rotation(
         device_id: &str,
+        used: UsedRefreshToken<'_>,
         access_exp: i64,
-        refresh_exp: Option<i64>,
+        refresh_exp: i64,
     ) -> Result<bool, ErrorResponse> {
-        let sql = r#"
+        let (sql_upd, sql_del, used_id) = match used {
+            UsedRefreshToken::Device(id) => (
+                r#"
 UPDATE devices
 SET access_exp = $1, refresh_exp = $2
-WHERE id = $3 AND refresh_exp IS NOT NULL"#;
-
-        let rows_affected = if is_hiqlite() {
-            DB::hql()
-                .execute(sql, params!(access_exp, refresh_exp, device_id))
-                .await?
-        } else {
-            DB::pg_execute(sql, &[&access_exp, &refresh_exp, &device_id]).await?
+WHERE id = $3 AND refresh_exp IS NOT NULL
+AND EXISTS (SELECT 1 FROM refresh_tokens_devices WHERE id = $4)"#,
+                "DELETE FROM refresh_tokens_devices WHERE id = $1",
+                id,
+            ),
+            UsedRefreshToken::Unlinked(id) => (
+                r#"
+UPDATE devices
+SET access_exp = $1, refresh_exp = $2
+WHERE id = $3 AND refresh_exp IS NOT NULL
+AND EXISTS (SELECT 1 FROM refresh_tokens WHERE id = $4)"#,
+                "DELETE FROM refresh_tokens WHERE id = $1",
+                id,
+            ),
         };
 
-        Ok(rows_affected > 0)
+        if is_hiqlite() {
+            // Writes never run in parallel here, so the token is still there after the update.
+            let txn = vec![
+                (
+                    sql_upd,
+                    params!(access_exp, refresh_exp, device_id, used_id),
+                ),
+                (sql_del, params!(used_id)),
+            ];
+            let mut completed = true;
+            for res in DB::hql().txn(txn).await? {
+                completed &= res? > 0;
+            }
+            Ok(completed)
+        } else {
+            let mut cl = DB::pg().await?;
+            let txn = cl.transaction().await?;
+
+            // The update locks the device first, in the same order as a revocation.
+            let updated = DB::pg_txn_append(
+                &txn,
+                sql_upd,
+                &[&access_exp, &refresh_exp, &device_id, &used_id],
+            )
+            .await?;
+            let deleted = DB::pg_txn_append(&txn, sql_del, &[&used_id]).await?;
+
+            if updated > 0 && deleted == 0 {
+                // A parallel refresh was faster while this one waited for the lock. The
+                // expirations belong to its tokens.
+                txn.rollback().await?;
+                return Ok(false);
+            }
+            // Without an update, the device was revoked and the token must go as well.
+            txn.commit().await?;
+            Ok(updated > 0)
+        }
     }
 
     pub async fn update_name(

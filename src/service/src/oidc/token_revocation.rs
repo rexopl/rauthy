@@ -4,6 +4,7 @@ use rauthy_api_types::oidc::TokenRevocationRequest;
 use rauthy_common::constants::REFRESH_TOKEN_VALIDATION_LEN;
 use rauthy_common::utils::base64_decode;
 use rauthy_data::entity::clients::Client;
+use rauthy_data::entity::devices::DeviceEntity;
 use rauthy_data::entity::issued_tokens::IssuedToken;
 use rauthy_data::entity::refresh_tokens::RefreshToken;
 use rauthy_data::entity::refresh_tokens_devices::RefreshTokenDevice;
@@ -100,10 +101,7 @@ pub async fn handle_token_revocation(
 
         if claims.did.is_some() {
             if let Some(rt) = RefreshTokenDevice::find_opt(validation_str).await? {
-                rt.delete().await?;
-                if let Some(jti) = rt.access_token_jti {
-                    IssuedToken::revoke(jti).await?;
-                }
+                DeviceEntity::delete_refresh_tokens(&rt.device_id).await?;
             }
         } else if let Some(rt) = RefreshToken::find_opt(validation_str).await? {
             rt.delete().await?;
@@ -123,7 +121,7 @@ pub async fn handle_token_revocation(
         if let Some(user_id) = claims.sub {
             if claims.did.is_some() {
                 if let Some(rt) = RefreshTokenDevice::find_by_user_id_jti(user_id, jti).await? {
-                    rt.delete().await?;
+                    DeviceEntity::delete_refresh_tokens(&rt.device_id).await?;
                 }
             } else if let Some(rt) = RefreshToken::find_by_user_id_jti(user_id, jti).await? {
                 rt.delete().await?;

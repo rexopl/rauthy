@@ -1,6 +1,7 @@
 use crate::database::DB;
 use crate::entity::issued_tokens::IssuedToken;
 use hiqlite::macros::{FromRow, params};
+use postgres_types::ToSql;
 use rauthy_common::is_hiqlite;
 use rauthy_derive::FromPgRow;
 use rauthy_error::{ErrorResponse, ErrorResponseType};
@@ -123,7 +124,7 @@ impl RefreshToken {
         if is_hiqlite() {
             DB::hql().execute(sql, params!(session_id)).await?;
         } else {
-            DB::pg_execute(sql, &[&session_id]).await?;
+            Self::pg_invalidate(sql, &[&session_id]).await?;
         }
         Ok(())
     }
@@ -160,7 +161,7 @@ impl RefreshToken {
         if is_hiqlite() {
             DB::hql().execute(sql, params!()).await?;
         } else {
-            DB::pg_execute(sql, &[]).await?;
+            Self::pg_invalidate(sql, &[]).await?;
         }
 
         Ok(())
@@ -171,8 +172,21 @@ impl RefreshToken {
         if is_hiqlite() {
             DB::hql().execute(sql, params!(user_id)).await?;
         } else {
-            DB::pg_execute(sql, &[&user_id]).await?;
+            Self::pg_invalidate(sql, &[&user_id]).await?;
         }
+        Ok(())
+    }
+
+    /// Deletes all matching tokens on Postgres. The lock waits for the rotations that are just being
+    /// completed, so that the `DELETE` sees their tokens as well. Hiqlite does not need this, because
+    /// it never executes writes in parallel.
+    async fn pg_invalidate(sql: &str, params: &[&(dyn ToSql + Sync)]) -> Result<(), ErrorResponse> {
+        let mut cl = DB::pg().await?;
+        let txn = cl.transaction().await?;
+        txn.batch_execute("LOCK TABLE refresh_tokens IN SHARE ROW EXCLUSIVE MODE")
+            .await?;
+        DB::pg_txn_append(&txn, sql, params).await?;
+        txn.commit().await?;
         Ok(())
     }
 

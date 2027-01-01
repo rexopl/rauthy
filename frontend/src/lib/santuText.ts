@@ -133,7 +133,7 @@ const pl = {
     revokedPassword:
         'Teraz zmień hasło. Jeśli to samo hasło masz gdzieś indziej, zmień je także tam.',
     revokedDevices:
-        'Potem połącz swoje urządzenia jeszcze raz, na przykład komputer dziecka. Zrobisz to nowym kodem.',
+        'Potem połącz odłączone urządzenia jeszcze raz, nowym kodem. Na komputerze dziecka otwórz Czat i\u00a0kliknij „Rodzic: połącz konto”, jeśli zobaczysz ten przycisk.',
     revokedButton: 'Zaloguj się i\u00a0zmień hasło',
     // return from an external login provider
     signingIn: 'Logowanie…',
@@ -271,7 +271,7 @@ const en: typeof pl = {
     revokedPassword:
         'Change your password now. If you use the same password elsewhere, change it there too.',
     revokedDevices:
-        'Then connect your own devices again, for example your child’s computer. You will do it with a new code.',
+        'Then connect the disconnected devices again, with a new code. On your child’s computer, open Chat and click “Parent: connect the account” if you see this button.',
     revokedButton: 'Sign in and change password',
     signingIn: 'Signing in…',
     confirmTitle: 'Confirm the sign-in',

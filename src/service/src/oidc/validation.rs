@@ -7,7 +7,7 @@ use chrono::Utc;
 use rauthy_api_types::oidc::GrantType;
 use rauthy_common::constants::REFRESH_TOKEN_VALIDATION_LEN;
 use rauthy_data::entity::clients::Client;
-use rauthy_data::entity::devices::DeviceEntity;
+use rauthy_data::entity::devices::{DeviceEntity, UsedRefreshToken};
 use rauthy_data::entity::dpop_proof::DPoPProof;
 use rauthy_data::entity::refresh_tokens::RefreshToken;
 use rauthy_data::entity::refresh_tokens_devices::RefreshTokenDevice;
@@ -63,6 +63,28 @@ pub async fn validate_auth_code_req_params(
     Ok((client, header))
 }
 
+/// The refresh token from the request
+enum UsedToken {
+    Device(RefreshTokenDevice),
+    Default(RefreshToken),
+}
+
+impl UsedToken {
+    async fn delete(&self) -> Result<(), ErrorResponse> {
+        match self {
+            Self::Device(rt) => rt.delete().await,
+            Self::Default(rt) => rt.delete().await,
+        }
+    }
+}
+
+fn device_token_not_found() -> ErrorResponse {
+    ErrorResponse::new(
+        ErrorResponseType::NotFound,
+        "Device Refresh Token not found",
+    )
+}
+
 pub async fn validate_and_refresh_token(
     client: Client,
     refresh_token: &str,
@@ -98,7 +120,7 @@ pub async fn validate_and_refresh_token(
         if claims.common.did.is_some()
             && let Ok(Some(rt)) = RefreshTokenDevice::find_opt(validation_str).await
         {
-            rt.delete().await?;
+            DeviceEntity::delete_refresh_tokens(&rt.device_id).await?;
         } else if let Ok(Some(rt)) = RefreshToken::find_opt(validation_str).await {
             rt.delete().await?;
         };
@@ -140,45 +162,44 @@ pub async fn validate_and_refresh_token(
     client.validate_user_groups(&user)?;
 
     let now_plus_skew = Utc::now().add(clock_skew_secs).timestamp();
-    let (rt_scope, session_id, did, pending_refresh) = if let Some(device_id) = &claims.common.did {
-        let rt = RefreshTokenDevice::find_delete(validation_str)
-            .await
-            .map_err(|mut err| {
-                if matches!(err.error, ErrorResponseType::NotFound) {
-                    err.message = "Device Refresh Token not found".into();
-                }
-                err
-            })?;
+    // The used token must stay until the new ones exist, so that the client can try again after a
+    // database failure. It is consumed at the very end, and only who did that gets the new ones.
+    let (used, rt_scope, session_id, did) = if let Some(device_id) = &claims.common.did {
+        let mut rt = RefreshTokenDevice::find_opt(validation_str)
+            .await?
+            .ok_or_else(device_token_not_found)?;
 
         if rt.exp < now_plus_skew {
+            rt.delete().await?;
             return Err(ErrorResponse::new(
                 ErrorResponseType::Forbidden,
                 "Device Refresh Token has expired",
             ));
         }
         if &rt.device_id != device_id {
+            rt.delete().await?;
             return Err(ErrorResponse::new(
                 ErrorResponseType::Forbidden,
                 "'device_id' does not match",
             ));
         }
         if rt.user_id != user.id {
+            rt.delete().await?;
             return Err(ErrorResponse::new(
                 ErrorResponseType::Forbidden,
                 "'user_id' does not match",
             ));
         }
 
-        (rt.scope, None, Some(rt.device_id), None)
+        let scope = rt.scope.take();
+        let did = rt.device_id.clone();
+        (UsedToken::Device(rt), scope, None, Some(did))
     } else {
         let mut rt = RefreshToken::find_opt(validation_str)
             .await?
             .ok_or_else(|| {
                 ErrorResponse::new(ErrorResponseType::NotFound, "Refresh Token not found")
             })?;
-        if rt.session_id.is_none() {
-            rt = RefreshToken::find_delete(validation_str).await?;
-        }
 
         if rt.exp < now_plus_skew {
             rt.delete().await?;
@@ -209,8 +230,7 @@ pub async fn validate_and_refresh_token(
 
         let session_id = rt.session_id.clone().map(SessionId);
         let scope = rt.scope.take();
-        let pending = session_id.as_ref().map(|_| rt);
-        (scope, session_id, did, pending)
+        (UsedToken::Default(rt), scope, session_id, did)
     };
 
     // at this point, everything has been validated -> we can issue a new TokenSet safely
@@ -248,44 +268,43 @@ pub async fn validate_and_refresh_token(
     let ts = match result {
         Ok(ts) => ts,
         Err(err) => {
-            // Keep the token after a database failure, so that the client can try again. The
-            // replacement was never handed out.
-            if let Some(source) = pending_refresh
-                && !err.is_database_failure()
-            {
-                source.delete().await?;
+            // The replacement was never handed out.
+            if !err.is_database_failure() {
+                used.delete().await?;
             }
             return Err(err);
         }
     };
-    if let Some(source) = pending_refresh {
-        let replacement = ts.refresh_token.as_deref().ok_or_else(|| {
-            ErrorResponse::new(ErrorResponseType::Internal, "Missing rotated refresh token")
+
+    let replacement = ts.refresh_token.as_deref().ok_or_else(|| {
+        ErrorResponse::new(ErrorResponseType::Internal, "Missing rotated refresh token")
+    })?;
+    let replacement_id = replacement
+        .len()
+        .checked_sub(REFRESH_TOKEN_VALIDATION_LEN)
+        .and_then(|start| replacement.get(start..))
+        .ok_or_else(|| {
+            ErrorResponse::new(ErrorResponseType::Internal, "Invalid rotated refresh token")
         })?;
-        let replacement_id = replacement
-            .len()
-            .checked_sub(REFRESH_TOKEN_VALIDATION_LEN)
-            .and_then(|start| replacement.get(start..))
-            .ok_or_else(|| {
-                ErrorResponse::new(ErrorResponseType::Internal, "Invalid rotated refresh token")
-            })?;
-        // Keep the source until its replacement exists, so logout fences publication.
-        source.finish_rotation(replacement_id).await?;
-    }
+
     if let Some(device_id) = did {
         let access_exp = Utc::now().timestamp() + ts.expires_in as i64;
-        let refresh_exp = ts.refresh_token.is_some().then(|| {
-            let lifetime = RauthyConfig::get().vars.device_grant.refresh_token_lifetime;
-            access_exp + lifetime.as_secs() as i64
-        });
-        if !DeviceEntity::update_exp(&device_id, access_exp, refresh_exp).await? {
-            // The device was revoked before or during this refresh -> the new tokens must go as well.
-            DeviceEntity::delete_refresh_tokens(&device_id).await?;
-            return Err(ErrorResponse::new(
-                ErrorResponseType::NotFound,
-                "Device Refresh Token not found",
-            ));
+        let lifetime = RauthyConfig::get().vars.device_grant.refresh_token_lifetime;
+        let refresh_exp = access_exp + lifetime.as_secs() as i64;
+
+        let used = match &used {
+            UsedToken::Device(rt) => UsedRefreshToken::Device(&rt.id),
+            UsedToken::Default(rt) => UsedRefreshToken::Unlinked(&rt.id),
+        };
+        if !DeviceEntity::finish_rotation(&device_id, used, access_exp, refresh_exp).await? {
+            // Either the device was revoked before or during this refresh, or another refresh has
+            // consumed the same token. Only the tokens from here must go.
+            RefreshTokenDevice::discard_replacement(replacement_id).await?;
+            return Err(device_token_not_found());
         }
+    } else if let UsedToken::Default(rt) = used {
+        // Keep the source until its replacement exists, so logout fences publication.
+        rt.finish_rotation(replacement_id).await?;
     }
 
     if RauthyConfig::get().vars.events.generate_token_issued {

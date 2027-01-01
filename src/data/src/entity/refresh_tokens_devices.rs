@@ -1,8 +1,9 @@
 use crate::database::DB;
+use crate::entity::issued_tokens::IssuedToken;
 use hiqlite::macros::{FromRow, params};
 use rauthy_common::is_hiqlite;
 use rauthy_derive::FromPgRow;
-use rauthy_error::ErrorResponse;
+use rauthy_error::{ErrorResponse, ErrorResponseType};
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter};
 
@@ -117,6 +118,21 @@ impl RefreshTokenDevice {
         }
 
         Ok(())
+    }
+
+    /// Removes the tokens of a rotation that could not be completed. They were never handed out.
+    pub async fn discard_replacement(id: &str) -> Result<(), ErrorResponse> {
+        match Self::find_delete(id).await {
+            Ok(replacement) => {
+                if let Some(jti) = replacement.access_token_jti {
+                    IssuedToken::revoke(jti).await?;
+                }
+                Ok(())
+            }
+            // a revocation has already deleted it
+            Err(err) if matches!(err.error, ErrorResponseType::NotFound) => Ok(()),
+            Err(err) => Err(err),
+        }
     }
 
     /// Finds and delete the refresh token in an atomic operation.

@@ -65,7 +65,10 @@ where
             // Must be decided first, the request is gone afterwards.
             let error_page = ErrorPage::for_request(req.request());
 
-            if !(req.path().starts_with("/auth/v1/_app/") || req.path() == "/auth/v1/") {
+            if !(req.path().starts_with("/auth/v1/_app/")
+                || req.path() == "/auth/v1/"
+                || is_asset(req.method(), req.path()))
+            {
                 let mut principal = Principal {
                     session: None,
                     api_key: get_api_key_from_headers(&req).await?,
@@ -106,6 +109,22 @@ where
             Ok(res.map_into_left_body())
         })
     }
+}
+
+/// The fonts and icons must not depend on the database, because the error page needs them as well.
+///
+/// Only a plain file name directly in this folder. Everything else, like `..`, another folder or
+/// anything encoded, is handled like any other path.
+#[inline(always)]
+fn is_asset(method: &http::Method, path: &str) -> bool {
+    (method == http::Method::GET || method == http::Method::HEAD)
+        && path.strip_prefix("/auth/v1/assets/").is_some_and(|name| {
+            name.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && !name.contains("..")
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        })
 }
 
 #[inline(always)]
@@ -202,4 +221,103 @@ async fn get_session_from_cookie(req: &ServiceRequest) -> Result<Option<Session>
 #[inline(always)]
 fn is_path_csrf_exception(path: &str) -> bool {
     path.ends_with("/webauthn/register/start") || path.ends_with("/webauthn/register/finish")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::test::{TestRequest, init_service};
+    use actix_web::{App, HttpResponse, web};
+
+    /// Whether the middleware looks at the API key and the session of this request. An invalid header
+    /// is enough to find out, because it is rejected before anything is looked up in the database.
+    async fn is_checked(req: TestRequest) -> bool {
+        let app = init_service(
+            App::new()
+                .wrap(RauthyPrincipalMiddleware)
+                .default_service(web::to(HttpResponse::Ok)),
+        )
+        .await;
+        let req = req.insert_header(("authorization", "malformed"));
+        match app.call(req.to_request()).await {
+            Ok(res) => {
+                assert_eq!(res.status(), http::StatusCode::OK);
+                false
+            }
+            Err(err) => {
+                assert_eq!(err.error_response().status(), http::StatusCode::BAD_REQUEST);
+                true
+            }
+        }
+    }
+
+    #[actix_web::test]
+    async fn test_assets_not_checked() {
+        for name in [
+            "HostGrotesk-latin.woff2",
+            "HostGrotesk-latin-ext.woff2",
+            "favicon.svg",
+            "rauthy_dark_small.png",
+            "favicon.svg?v=1",
+        ] {
+            let uri = format!("/auth/v1/assets/{name}");
+            assert!(!is_checked(TestRequest::get().uri(&uri)).await, "{uri}");
+            let req = TestRequest::default().method(http::Method::HEAD).uri(&uri);
+            assert!(!is_checked(req).await, "{uri}");
+
+            for req in [
+                TestRequest::post(),
+                TestRequest::put(),
+                TestRequest::patch(),
+                TestRequest::delete(),
+            ] {
+                assert!(is_checked(req.uri(&uri)).await, "{uri}");
+            }
+        }
+    }
+
+    #[actix_web::test]
+    async fn test_everything_else_checked() {
+        for uri in [
+            "/auth/v1/account",
+            "/auth/v1/users",
+            // not the folder itself
+            "/auth/v1/assets",
+            "/auth/v1/assets/",
+            // leaving the folder
+            "/auth/v1/assets/../users",
+            "/auth/v1/assets/..",
+            "/auth/v1/assets/./favicon.svg",
+            "/auth/v1/assets/..%2fusers",
+            "/auth/v1/assets/%2e%2e/users",
+            "/auth/v1/assets/%2e%2e%2fusers",
+            "/auth/v1/assets/%252e%252e%252fusers",
+            "/auth/v1/assets/..\\users",
+            "/auth/v1/assets/..%5cusers",
+            "/auth/v1/assets/favicon.svg/../../users",
+            "/auth/v1/assets/favicon.svg/",
+            "/auth/v1/assets/users/id",
+            "/auth/v1/assets//users",
+            "/auth/v1/assets/favicon.svg;/../users",
+            "/auth/v1/assets/favicon.svg%00",
+            "/auth/v1/assets/favicon.svg%3f",
+            "/auth/v1/assets/favicon%20.svg",
+            // similar names
+            "/auth/v1/assetsx/favicon.svg",
+            "/auth/v1/assets-old/favicon.svg",
+            "/auth/v1/assets.svg",
+            "/auth/v1/Assets/favicon.svg",
+            "/auth/v1/%61ssets",
+            "/auth/v1/assets%2ffavicon.svg",
+            "/auth/v1//assets/favicon.svg",
+            "//auth/v1/assets/favicon.svg",
+            "/auth/v1/users/assets/favicon.svg",
+            "/auth/v1/users/../assets/favicon.svg",
+            "/auth/v2/assets/favicon.svg",
+            "/assets/favicon.svg",
+            "/auth/v1/users?x=/auth/v1/assets/favicon.svg",
+        ] {
+            assert!(is_checked(TestRequest::get().uri(uri)).await, "{uri}");
+        }
+    }
 }

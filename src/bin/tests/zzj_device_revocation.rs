@@ -390,5 +390,69 @@ async fn test_device_revocation() -> Result<(), Box<dyn Error>> {
     let revoked = find_device(&http, &admin, &user.id, &did).await;
     assert_eq!(revoked.refresh_exp, None);
 
+    // (5) a token can be used only once, even in parallel, and only the winner gets new ones
+    for _ in 0..5 {
+        let ts = link_device(&http, &session).await;
+        let did = device_id(&ts);
+        let winner = one_winner(&http, &ts).await;
+        assert_eq!(device_id(&winner), did);
+        assert_eq!(userinfo_status(&http, &winner).await, 200);
+        assert_eq!(try_refresh(&http, &ts).await.status(), 404);
+
+        let device = find_device(&http, &session, user_id, &did).await;
+        let exp = decode_claims(winner.refresh_token.as_ref().unwrap())["exp"].clone();
+        assert!(device.refresh_exp.unwrap() >= exp.as_i64().unwrap());
+        refresh(&http, &winner).await;
+    }
+
+    // (6) a device that gives back one of its tokens is disconnected and the list must say so
+    for use_refresh_token in [true, false] {
+        let first = link_device(&http, &session).await;
+        let ts = refresh(&http, &first).await;
+        let did = device_id(&ts);
+        let (token, hint) = if use_refresh_token {
+            (ts.refresh_token.as_ref().unwrap(), "refresh_token")
+        } else {
+            (&ts.access_token, "access_token")
+        };
+        let res = http
+            .post(format!("{}/oidc/token/revoke", get_backend_url()))
+            .form(&[
+                ("token", token.as_str()),
+                ("token_type_hint", hint),
+                ("client_id", ID),
+            ])
+            .send()
+            .await?;
+        assert_eq!(res.status(), 200);
+
+        let revoked = find_device(&http, &session, user_id, &did).await;
+        assert_eq!(revoked.refresh_exp, None);
+        assert_eq!(try_refresh(&http, &ts).await.status(), 404);
+        for ts in [&first, &ts] {
+            assert_eq!(userinfo_status(&http, ts).await, 401);
+        }
+    }
+    assert_eq!(userinfo_status(&http, &browser).await, 200);
+
     Ok(())
+}
+
+/// Uses the same refresh token many times at once.
+async fn one_winner(http: &reqwest::Client, ts: &TokenSet) -> TokenSet {
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let (http, ts) = (http.clone(), ts.clone());
+        tasks.spawn(async move { try_refresh(&http, &ts).await });
+    }
+    let mut winner = None;
+    for res in tasks.join_all().await {
+        if res.status() == 200 {
+            assert!(winner.is_none(), "the token was used twice");
+            winner = Some(res.json::<TokenSet>().await.unwrap());
+        } else {
+            assert_eq!(res.status(), 404);
+        }
+    }
+    winner.expect("one refresh to succeed")
 }
