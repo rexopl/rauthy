@@ -731,6 +731,10 @@ pub async fn post_device_verify(
     let challenge = Pow::validate(&payload.pow)?;
     PowEntity::check_prevent_reuse(challenge.to_string()).await?;
 
+    // The time must be taken before the check. An approval that is still saved afterwards, while all
+    // sessions are being ended, is then always older than `DeviceAuthCode::revoke_approvals()`.
+    let verified_at = Some(Utc::now());
+    principal.validate_session_not_ended().await?;
     let mut device_code = DeviceAuthCode::find_pending(payload.user_code.clone())
         .await?
         .ok_or_else(|| {
@@ -743,6 +747,7 @@ pub async fn post_device_verify(
     match payload.device_accepted {
         DeviceAcceptedRequest::Accept => {
             device_code.verified_by = Some(principal.user_id()?.to_string());
+            device_code.verified_at = verified_at;
             device_code.save().await?;
 
             // If very unlucky, we might get a race-condition here because of no distributed
@@ -760,7 +765,14 @@ pub async fn post_device_verify(
                 && device_code.verified_by.is_none()
             {
                 device_code.verified_by = Some(principal.user_id()?.to_string());
+                device_code.verified_at = verified_at;
                 device_code.save().await?;
+            }
+
+            // The user should know when the sessions have been ended while we were busy.
+            if let Err(err) = principal.validate_session_not_ended().await {
+                device_code.delete().await?;
+                return Err(err);
             }
 
             Ok(HttpResponse::Accepted().finish())

@@ -1,6 +1,14 @@
 import { useLang } from '$state/language.svelte';
 import { isOfflineMessage, isTooManyMessage } from './santuErrors';
 
+// No comma in any of them, because the name of a device must not contain one.
+const longDate = (ts: number, locale: string) =>
+    new Date(ts * 1000).toLocaleDateString(locale, {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+    });
+
 // SantuOS ID wording for the pages outside of the account and admin areas. It lives outside of the
 // upstream i18n files to keep Rauthy updates simple. Other languages fall back to English.
 const pl = {
@@ -125,6 +133,7 @@ const pl = {
     // device list of the account
     deviceState: 'Stan',
     deviceDisconnected: 'Odłączone',
+    deviceUnnamed: (created: number) => `Urządzenie (${longDate(created, 'pl-PL')})`,
     deviceConnecting: 'Urządzenie się łączy…',
     deviceLate:
         'Nowego urządzenia jeszcze nie widać. Odśwież stronę za chwilę. Jeśli nadal go nie będzie, połącz je jeszcze raz z\u00a0nowym kodem.',
@@ -272,6 +281,7 @@ const en: typeof pl = {
     genericError: 'Something went wrong. Try again.',
     deviceState: 'State',
     deviceDisconnected: 'Disconnected',
+    deviceUnnamed: (created: number) => `Device (${longDate(created, 'en-GB')})`,
     deviceConnecting: 'Your device is connecting…',
     deviceLate:
         'The new device is not on the list yet. Reload this page in a moment. If it is still missing, connect it again with a new code.',

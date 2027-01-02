@@ -162,6 +162,7 @@ pub async fn post_event_test(
             .await?;
         Event::jwks_rotated().send().await?;
         Event::user_login_revoke(
+            "9RsTuV3wXyZaBcDeFgHiJkLm",
             "alfred@batcave.io",
             "123.123.123.123".parse().unwrap(),
             Some("Gotham City".to_string()),

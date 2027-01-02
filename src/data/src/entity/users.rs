@@ -10,6 +10,7 @@ use crate::entity::pam::users::PamUser;
 use crate::entity::password::PasswordPolicy;
 use crate::entity::password::RecentPasswordsEntity;
 use crate::entity::pictures::UserPicture;
+use crate::entity::principal::Principal;
 use crate::entity::pwd_exp_mails::PasswordExpMail;
 use crate::entity::refresh_tokens::RefreshToken;
 use crate::entity::refresh_tokens_devices::RefreshTokenDevice;
@@ -1362,6 +1363,7 @@ LIMIT $2"#;
     pub async fn update_self_req(
         id: String,
         upd_user: UpdateUserSelfRequest,
+        principal: &Principal,
     ) -> Result<(User, Option<UserValues>, bool), ErrorResponse> {
         let user = User::find(id.clone()).await?;
 
@@ -1387,35 +1389,47 @@ LIMIT $2"#;
             password = Some(pwd_new);
         }
 
-        let email_updated = if let Some(email) = upd_user.email.map(|email| email.to_lowercase()) {
-            // if the email should be updated, we do not do it directly -> send out confirmation
-            // email to old AND new address
-            if email != user.email {
-                // invalidate possibly other existing MagicLinks of the same type
-                MagicLink::invalidate_all_email_change(&user.id).await?;
+        let email_new = upd_user
+            .email
+            .map(|email| email.to_lowercase())
+            .filter(|email| email != &user.email);
+        let email_updated = email_new.is_some();
 
-                let ml = MagicLink::create(
-                    user.id.clone(),
-                    Duration::from_secs(3600),
-                    MagicLinkUsage::EmailChange(email.clone()),
-                )
-                .await?;
+        // if the email should be updated, we do not do it directly -> send out confirmation
+        // email to old AND new address
+        let ml = if let Some(email) = email_new.clone() {
+            // invalidate possibly other existing MagicLinks of the same type
+            MagicLink::invalidate_all_email_change(&user.id).await?;
 
-                send_email_change_info_new(
-                    &ml,
-                    &user,
-                    upd_user.user_values.as_ref().and_then(|v| v.tz.as_deref()),
-                    email,
-                )
-                .await;
-
-                true
-            } else {
-                false
-            }
+            let ml = MagicLink::create(
+                user.id.clone(),
+                Duration::from_secs(3600),
+                MagicLinkUsage::EmailChange(email),
+            )
+            .await?;
+            Some(ml)
         } else {
-            false
+            None
         };
+
+        // The link must exist already. If the sessions are being ended in parallel, either we see it
+        // here, or the link is deleted together with them.
+        if let Err(err) = principal.validate_session_not_ended().await {
+            if let Some(ml) = ml {
+                ml.delete().await?;
+            }
+            return Err(err);
+        }
+
+        if let Some((ml, email)) = ml.zip(email_new) {
+            send_email_change_info_new(
+                &ml,
+                &user,
+                upd_user.user_values.as_ref().and_then(|v| v.tz.as_deref()),
+                email,
+            )
+            .await;
+        }
 
         let groups = if user.groups.is_some() {
             Some(user.get_groups())
@@ -1681,7 +1695,7 @@ impl User {
         user_id: String,
         confirm_id: String,
     ) -> Result<String, ErrorResponse> {
-        let mut ml = MagicLink::find(&confirm_id).await?;
+        let ml = MagicLink::find(&confirm_id).await?;
         ml.validate(&user_id, &req, false)?;
 
         let usage = MagicLinkUsage::try_from(&ml.usage)?;
@@ -1701,8 +1715,15 @@ impl User {
         let old_email = user.email;
         user.email = new_email;
         user.email_verified = true;
-        user.save(Some(old_email.clone())).await?;
-        ml.invalidate().await?;
+        User::is_email_free(user.email.clone()).await?;
+        if !ml.finish_email_change(&user.email).await? {
+            return Err(ErrorResponse::new(
+                ErrorResponseType::BadRequest,
+                "The requested link has been used already",
+            ));
+        }
+        User::invalidate_cache(&user.id, &old_email).await?;
+        User::invalidate_cache(&user.id, &user.email).await?;
 
         // finally, invalidate all existing sessions with the old email
         Session::invalidate_for_user(&user.id).await?;

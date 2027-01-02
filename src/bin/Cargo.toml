@@ -72,4 +72,6 @@ josekit = "0.8"
 pretty_assertions = "1"
 reqwest = { workspace = true, features = ["multipart"] }
 ring = { workspace = true }
+rusqlite = { workspace = true }
+tokio-postgres = { workspace = true }
 tokio-test = "*"

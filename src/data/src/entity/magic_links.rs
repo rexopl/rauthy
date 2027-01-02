@@ -1,8 +1,10 @@
 use crate::api_cookie::ApiCookie;
 use crate::database::DB;
+use crate::entity::users::User;
 use crate::rauthy_config::RauthyConfig;
 use actix_web::HttpRequest;
 use chrono::Utc;
+use hiqlite::Params;
 use hiqlite::macros::params;
 use rauthy_common::constants::{PWD_CSRF_HEADER, PWD_RESET_COOKIE};
 use rauthy_common::is_hiqlite;
@@ -10,6 +12,7 @@ use rauthy_common::utils::{get_rand, real_ip_from_req};
 use rauthy_derive::FromPgRow;
 use rauthy_error::{ErrorResponse, ErrorResponseType};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::Add;
 use std::time::Duration;
@@ -172,6 +175,18 @@ VALUES ($1, $2, $3, $4, $5, $6)"#;
         Ok(link)
     }
 
+    /// Deletes all links of a user, no matter what they can be used for.
+    pub async fn delete_all_for_user(user_id: &str) -> Result<(), ErrorResponse> {
+        let sql = "DELETE FROM magic_links WHERE user_id = $1";
+        if is_hiqlite() {
+            DB::hql().execute(sql, params!(user_id)).await?;
+        } else {
+            DB::pg_execute(sql, &[&user_id]).await?;
+        };
+
+        Ok(())
+    }
+
     pub async fn delete_all_pwd_reset_for_user(user_id: String) -> Result<(), ErrorResponse> {
         let sql = "DELETE FROM magic_links WHERE user_id = $1 AND usage LIKE 'password_reset%'";
         if is_hiqlite() {
@@ -214,6 +229,94 @@ VALUES ($1, $2, $3, $4, $5, $6)"#;
         };
 
         Ok(())
+    }
+
+    pub async fn delete(self) -> Result<(), ErrorResponse> {
+        let sql = "DELETE FROM magic_links WHERE id = $1";
+        if is_hiqlite() {
+            DB::hql().execute(sql, params!(self.id)).await?;
+        } else {
+            DB::pg_execute(sql, &[&self.id]).await?;
+        };
+
+        Ok(())
+    }
+
+    /// Uses this link to change the E-Mail address of its user, both or nothing.
+    ///
+    /// Returns `false` if the link has been used or deleted in the meantime.
+    pub async fn finish_email_change(&self, email: &str) -> Result<bool, ErrorResponse> {
+        self.finish_with(
+            "UPDATE users SET email = $1, email_verified = $2 WHERE id = $3",
+            params!(email, true, &self.user_id),
+            &[&email, &true, &self.user_id],
+        )
+        .await
+    }
+
+    /// Uses this link to save the new password of its user, both or nothing.
+    ///
+    /// Returns `false` if the link has been used or deleted in the meantime.
+    pub async fn finish_password_reset(&self, user: &User) -> Result<bool, ErrorResponse> {
+        self.finish_with(
+            r#"
+UPDATE users
+SET password = $1, password_expires = $2, email_verified = $3
+WHERE id = $4"#,
+            params!(&user.password, user.password_expires, true, &self.user_id),
+            &[&user.password, &user.password_expires, &true, &self.user_id],
+        )
+        .await
+    }
+
+    /// Runs the given `UPDATE users ... WHERE id = $n` only together with using up this link. The
+    /// params are the same for both databases.
+    async fn finish_with(
+        &self,
+        sql: &'static str,
+        mut params: Params,
+        params_pg: &[&(dyn postgres_types::ToSql + Sync)],
+    ) -> Result<bool, ErrorResponse> {
+        let exp = Utc::now().timestamp() - 10;
+
+        if is_hiqlite() {
+            // Writes never run in parallel here, so the link is still there after the first update.
+            let sql = format!(
+                "{sql} AND EXISTS (SELECT 1 FROM magic_links WHERE id = $link AND used = $used)"
+            );
+            params.extend(params!(&self.id, false));
+            let txn = vec![
+                (Cow::from(sql), params),
+                (
+                    Cow::from("UPDATE magic_links SET exp = $1, used = $2 WHERE id = $3"),
+                    params!(exp, true, &self.id),
+                ),
+            ];
+            let mut completed = true;
+            for res in DB::hql().txn(txn).await? {
+                completed &= res? > 0;
+            }
+            Ok(completed)
+        } else {
+            let mut cl = DB::pg().await?;
+            let txn = cl.transaction().await?;
+
+            // The link is locked first. If it is being deleted in parallel, either the deletion
+            // waits for the changed user or there is nothing left to update.
+            let used = DB::pg_txn_append(
+                &txn,
+                "UPDATE magic_links SET exp = $1, used = $2 WHERE id = $3 AND used = $4",
+                &[&exp, &true, &self.id, &false],
+            )
+            .await?;
+            if used == 0 {
+                txn.rollback().await?;
+                return Ok(false);
+            }
+            let updated = DB::pg_txn_append(&txn, sql, params_pg).await?;
+            txn.commit().await?;
+            Ok(updated > 0)
+        }
     }
 
     pub async fn save(&self) -> Result<(), ErrorResponse> {

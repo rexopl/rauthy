@@ -1,5 +1,6 @@
 use crate::database::DB;
 use crate::entity::logos::Logo;
+use crate::entity::principal::Principal;
 use crate::entity::users::User;
 use crate::rauthy_config::RauthyConfig;
 use actix_web::http::StatusCode;
@@ -175,13 +176,8 @@ impl UserPicture {
     pub async fn upload(
         user_id: String,
         mut payload: actix_multipart::Multipart,
+        principal: &Principal,
     ) -> Result<HttpResponse, ErrorResponse> {
-        // make sure to always create a new picture with a new id for more efficient caching
-        let mut user = User::find(user_id).await?;
-        if let Some(picture_id) = user.picture_id {
-            Self::remove(picture_id, user.id.clone()).await?;
-        }
-
         // read image data into memory (actix web limits max body size)
         let mut content_type = "";
         let mut is_img = false;
@@ -244,6 +240,17 @@ impl UserPicture {
         } else {
             Logo::sanitize_svg(&mut buf)?
         };
+
+        // Receiving the data may take a while. The user must only be looked up now, because all its
+        // values are saved again with the new picture.
+        if principal.api_key.is_none() {
+            principal.validate_session_not_ended().await?;
+        }
+        // make sure to always create a new picture with a new id for more efficient caching
+        let mut user = User::find(user_id).await?;
+        if let Some(picture_id) = user.picture_id {
+            Self::remove(picture_id, user.id.clone()).await?;
+        }
 
         // save img to db + storage
         let new_id = match *PICTURE_STORAGE_TYPE {

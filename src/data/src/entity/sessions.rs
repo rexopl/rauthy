@@ -198,6 +198,35 @@ impl Session {
         }
     }
 
+    /// Makes sure that this session has not been ended since it was looked up for this request.
+    ///
+    /// Reads the database and not the cache, because only the database knows for sure.
+    pub async fn validate_not_ended(&self) -> Result<(), ErrorResponse> {
+        let now = Utc::now().timestamp();
+        let state = SessionState::Auth;
+        let sql = r#"
+SELECT *
+FROM sessions
+WHERE id = $1 AND user_id = $2 AND state = $3 AND exp > $4"#;
+
+        let slf: Option<Self> = if is_hiqlite() {
+            DB::hql()
+                .query_map_optional(sql, params!(&self.id, &self.user_id, state.as_str(), now))
+                .await?
+        } else {
+            DB::pg_query_opt(sql, &[&self.id, &self.user_id, &state.as_str(), &now]).await?
+        };
+
+        if slf.is_some() {
+            Ok(())
+        } else {
+            Err(ErrorResponse::new(
+                ErrorResponseType::Unauthorized,
+                "The session has been ended",
+            ))
+        }
+    }
+
     // not cached -> only used in the admin ui and can get very big
     pub async fn find_all(state: SessionState) -> Result<Vec<Self>, ErrorResponse> {
         let sql = "SELECT * FROM sessions WHERE state = $1 ORDER BY exp DESC";
@@ -850,7 +879,33 @@ impl Session {
     #[inline]
     pub async fn set_mfa(&mut self, value: bool) -> Result<(), ErrorResponse> {
         self.is_mfa = value;
-        self.upsert().await
+
+        // Like in `set_authenticated()`, this must never insert a session that has been deleted in
+        // the meantime.
+        let now = Utc::now().timestamp();
+        let sql = "UPDATE sessions SET is_mfa = $1 WHERE id = $2 AND exp > $3 AND state != $4";
+        let logged_out = SessionState::LoggedOut;
+
+        let rows_affected = if is_hiqlite() {
+            DB::hql()
+                .execute(sql, params!(value, &self.id, now, logged_out.as_str()))
+                .await?
+        } else {
+            DB::pg_execute(sql, &[&value, &self.id, &now, &logged_out.as_str()]).await?
+        };
+
+        if rows_affected == 0 {
+            return Err(ErrorResponse::new(
+                ErrorResponseType::Forbidden,
+                "Session has expired, was logged-out, or removed",
+            ));
+        }
+
+        DB::hql()
+            .put(Cache::Session, self.id.clone(), self, CACHE_TTL_SESSION)
+            .await?;
+
+        Ok(())
     }
 
     #[inline(always)]

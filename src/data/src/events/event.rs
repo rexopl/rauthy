@@ -819,13 +819,18 @@ impl Event {
         )
     }
 
+    /// The `user_id` always comes last in the text, in the form of `[user_id: {id}]`. In contrast to
+    /// the E-Mail address, it never changes.
     pub fn user_login_revoke(
+        user_id: &str,
         user_email: &str,
         bad_ip: IpAddr,
         bad_location: Option<String>,
     ) -> Self {
         let loc = bad_location.as_deref().unwrap_or("Unknown Location");
-        let text = format!("User `{user_email}` revoked illegal login from {bad_ip} ({loc})");
+        let text = format!(
+            "User `{user_email}` revoked illegal login from {bad_ip} ({loc}) [user_id: {user_id}]"
+        );
 
         Self::new(
             RauthyConfig::get()

@@ -962,6 +962,7 @@ pub async fn post_pam_user_self_authorized_keys(
     payload.validate()?;
 
     let pam_user = PamUser::find_by_user_id(principal.user_id()?.to_string()).await?;
+    principal.validate_session_not_ended().await?;
     AuthorizedKey::insert(pam_user.id, &payload.data).await?;
 
     Ok(HttpResponse::Ok().finish())

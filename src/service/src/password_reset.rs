@@ -175,15 +175,19 @@ pub async fn handle_put_user_password_reset<'a>(
         }
     }
 
-    let mut ml = MagicLink::find(&req_data.magic_link_id).await?;
+    let ml = MagicLink::find(&req_data.magic_link_id).await?;
     ml.validate(&user.id, &req, true)?;
 
     user.apply_password_rules(&req_data.password).await?;
 
     // all good
-    ml.invalidate().await?;
-    user.email_verified = true;
-    user.save(None).await?;
+    if !ml.finish_password_reset(&user).await? {
+        return Err(ErrorResponse::new(
+            ErrorResponseType::BadRequest,
+            "The requested link has been used already",
+        ));
+    }
+    User::invalidate_cache(&user.id, &user.email).await?;
 
     let ip = match real_ip_from_req(&req).ok() {
         None => {

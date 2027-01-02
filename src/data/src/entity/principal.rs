@@ -626,6 +626,14 @@ impl Principal {
         }
     }
 
+    /// The session of a principal is looked up before the request body has been received, which may
+    /// take a while. Anything that outlives the session must check again with this function:
+    /// - directly before saving it, when ending all sessions does not touch it
+    /// - after saving it and before it can be used, when it gets deleted together with the sessions
+    pub async fn validate_session_not_ended(&self) -> Result<(), ErrorResponse> {
+        self.validate_session_auth()?.validate_not_ended().await
+    }
+
     #[inline(always)]
     pub fn validate_session_auth_or_init(&self) -> Result<(), ErrorResponse> {
         if let Some(session) = &self.session {

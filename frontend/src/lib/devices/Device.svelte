@@ -27,7 +27,11 @@
     // but keeps its access until it expires.
     let disconnected = $derived(!device.refresh_exp && device.access_exp <= Date.now() / 1000);
 
-    let name = $state(untrack(() => device.name));
+    // Older devices got their id as the name.
+    let shownName = $derived(
+        device.name === device.id ? s.deviceUnnamed(device.created) : device.name,
+    );
+    let name = $state(untrack(() => shownName));
 
     async function onSaveName() {
         let payload: DeviceRequest = {
@@ -61,7 +65,7 @@
     {#snippet summary()}
         <div class="device-header">
             <div class="device-head font-mono">
-                {device.name}
+                {shownName}
             </div>
             {#if disconnected}
                 <div class="device-state font-label">{s.deviceDisconnected}</div>
@@ -86,7 +90,7 @@
                     pattern={PATTERN_CLIENT_NAME}
                     required
                 />
-                {#if name !== device.name}
+                {#if name !== shownName}
                     <div class="saveButton">
                         <Button onclick={onSaveName}>
                             {t.common.save}

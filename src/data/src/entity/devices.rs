@@ -1,14 +1,18 @@
 use crate::database::{Cache, DB};
 use crate::entity::issued_tokens::IssuedToken;
-use chrono::{DateTime, Utc};
+use crate::language::Language;
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono_tz::Tz;
 use hiqlite::macros::params;
 use rauthy_api_types::users::DeviceResponse;
 use rauthy_common::constants::DEVICE_KEY_LENGTH;
 use rauthy_common::is_hiqlite;
+use rauthy_common::regex::RE_CLIENT_NAME;
 use rauthy_common::utils::get_rand;
 use rauthy_error::ErrorResponse;
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, Sub};
+use std::str::FromStr;
 
 use crate::rauthy_config::RauthyConfig;
 use rauthy_derive::FromPgRow;
@@ -35,6 +39,32 @@ pub enum UsedRefreshToken<'a> {
 }
 
 impl DeviceEntity {
+    /// The first name of a new device, until the user changes it: the name of its client and the day
+    /// it was connected. It always matches `RE_CLIENT_NAME`, so it can be edited as it is.
+    pub fn default_name(
+        client_name: Option<&str>,
+        created: DateTime<Utc>,
+        lang: &Language,
+        user_tz: Option<&str>,
+    ) -> String {
+        let tz_fallback = &RauthyConfig::get().vars.email.tz_fmt.tz_fallback;
+        let tz = user_tz
+            .and_then(|tz| Tz::from_str(tz).ok())
+            .or_else(|| Tz::from_str(tz_fallback).ok())
+            .unwrap_or(Tz::UTC);
+        Self::default_name_at(client_name, created.with_timezone(&tz).date_naive(), lang)
+    }
+
+    fn default_name_at(client_name: Option<&str>, date: NaiveDate, lang: &Language) -> String {
+        let (device, day) = (i18n_device(lang), i18n_day_month(date, lang));
+
+        // leaves enough space for the day, the maximum is 128
+        let client_name = client_name
+            .map(|name| name.trim().chars().take(100).collect::<String>())
+            .filter(|name| RE_CLIENT_NAME.is_match(name));
+        format!("{} ({day})", client_name.as_deref().unwrap_or(device))
+    }
+
     pub async fn insert(self) -> Result<(), ErrorResponse> {
         let sql = r#"
 INSERT INTO devices
@@ -283,6 +313,180 @@ AND EXISTS (SELECT 1 FROM refresh_tokens WHERE id = $4)"#,
     }
 }
 
+fn i18n_device(lang: &Language) -> &'static str {
+    match lang {
+        Language::De => "Gerät",
+        Language::En => "Device",
+        Language::Es => "Dispositivo",
+        Language::Fr => "Appareil",
+        Language::Ja => "デバイス",
+        Language::Ko => "기기",
+        Language::Nb => "Enhet",
+        Language::Nl => "Apparaat",
+        Language::Pl => "Urządzenie",
+        Language::Pt => "Dispositivo",
+        Language::Ru => "Устройство",
+        Language::Uk => "Пристрій",
+        Language::ZhHans => "设备",
+    }
+}
+
+/// The day and the month in words, in the form used inside a date.
+fn i18n_day_month(date: NaiveDate, lang: &Language) -> String {
+    let (day, month) = (date.day(), date.month());
+    let months = match lang {
+        Language::De => [
+            "Januar",
+            "Februar",
+            "März",
+            "April",
+            "Mai",
+            "Juni",
+            "Juli",
+            "August",
+            "September",
+            "Oktober",
+            "November",
+            "Dezember",
+        ],
+        Language::En => [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ],
+        Language::Es => [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ],
+        Language::Fr => [
+            "janvier",
+            "février",
+            "mars",
+            "avril",
+            "mai",
+            "juin",
+            "juillet",
+            "août",
+            "septembre",
+            "octobre",
+            "novembre",
+            "décembre",
+        ],
+        Language::Ja | Language::ZhHans => return format!("{month}月{day}日"),
+        Language::Ko => return format!("{month}월 {day}일"),
+        Language::Nb => [
+            "januar",
+            "februar",
+            "mars",
+            "april",
+            "mai",
+            "juni",
+            "juli",
+            "august",
+            "september",
+            "oktober",
+            "november",
+            "desember",
+        ],
+        Language::Nl => [
+            "januari",
+            "februari",
+            "maart",
+            "april",
+            "mei",
+            "juni",
+            "juli",
+            "augustus",
+            "september",
+            "oktober",
+            "november",
+            "december",
+        ],
+        Language::Pl => [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ],
+        Language::Pt => [
+            "janeiro",
+            "fevereiro",
+            "março",
+            "abril",
+            "maio",
+            "junho",
+            "julho",
+            "agosto",
+            "setembro",
+            "outubro",
+            "novembro",
+            "dezembro",
+        ],
+        Language::Ru => [
+            "января",
+            "февраля",
+            "марта",
+            "апреля",
+            "мая",
+            "июня",
+            "июля",
+            "августа",
+            "сентября",
+            "октября",
+            "ноября",
+            "декабря",
+        ],
+        Language::Uk => [
+            "січня",
+            "лютого",
+            "березня",
+            "квітня",
+            "травня",
+            "червня",
+            "липня",
+            "серпня",
+            "вересня",
+            "жовтня",
+            "листопада",
+            "грудня",
+        ],
+    };
+    let month = months[month as usize - 1];
+
+    match lang {
+        Language::De | Language::Nb => format!("{day}. {month}"),
+        Language::Es | Language::Pt => format!("{day} de {month}"),
+        _ => format!("{day} {month}"),
+    }
+}
+
 impl From<DeviceEntity> for DeviceResponse {
     fn from(value: DeviceEntity) -> Self {
         Self {
@@ -304,6 +508,8 @@ pub struct DeviceAuthCode {
     pub device_code: String,
     /// Will be Some(user_id) once a user has been validated the auth request
     pub verified_by: Option<String>,
+    /// When `verified_by` has been set
+    pub verified_at: Option<DateTime<Utc>>,
     /// We need the additional `exp` here because a verification from a
     /// user will reset the lifetime, which means without the additional
     /// check here, it could be possible that a code lives longer than
@@ -341,6 +547,7 @@ impl DeviceAuthCode {
             client_id,
             device_code: get_rand(DEVICE_KEY_LENGTH as usize),
             verified_by: None,
+            verified_at: None,
             exp,
             last_poll: now,
             scopes,
@@ -393,6 +600,44 @@ impl DeviceAuthCode {
         }
     }
 
+    #[inline]
+    fn cache_idx_revoked(user_id: &str) -> String {
+        format!("revoked_{user_id}")
+    }
+
+    /// A code this user has approved up to now, but which has not been exchanged for tokens yet,
+    /// becomes worthless.
+    ///
+    /// Must be called after all sessions have been deleted, so nothing new can be approved with
+    /// them, and before the already existing device tokens get deleted.
+    pub async fn revoke_approvals(user_id: &str) -> Result<(), ErrorResponse> {
+        // No code that has been approved already can live longer than that.
+        let ttl = RauthyConfig::get().vars.device_grant.code_lifetime;
+        DB::hql()
+            .put(
+                Cache::DeviceCode,
+                Self::cache_idx_revoked(user_id),
+                &Utc::now(),
+                Some(ttl.as_secs() as i64 + 60),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Returns `true` if the user has revoked its approvals after this one.
+    ///
+    /// Must be checked after the new tokens have been saved and before they are handed out. A
+    /// revocation running in parallel is then either seen here, or it deletes these tokens itself.
+    pub async fn is_approval_revoked(
+        user_id: &str,
+        verified_at: Option<DateTime<Utc>>,
+    ) -> Result<bool, ErrorResponse> {
+        let revoked: Option<DateTime<Utc>> = DB::hql()
+            .get(Cache::DeviceCode, Self::cache_idx_revoked(user_id))
+            .await?;
+        Ok(revoked.is_some_and(|ts| verified_at.is_none_or(|verified_at| verified_at <= ts)))
+    }
+
     pub async fn delete(&self) -> Result<(), ErrorResponse> {
         DB::hql()
             .delete(Cache::DeviceCode, self.user_code().to_string())
@@ -436,5 +681,46 @@ impl DeviceAuthCode {
             RauthyConfig::get().pub_url_with_scheme,
             self.user_code()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use strum::IntoEnumIterator;
+
+    #[test]
+    fn test_default_name() {
+        let date = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+        for (client, lang, name) in [
+            (
+                Some("Czat SantuOS"),
+                Language::Pl,
+                "Czat SantuOS (2 stycznia)",
+            ),
+            (
+                Some("Czat SantuOS"),
+                Language::En,
+                "Czat SantuOS (2 January)",
+            ),
+            (None, Language::Pl, "Urządzenie (2 stycznia)"),
+            (Some(""), Language::En, "Device (2 January)"),
+            (Some("a <b>"), Language::De, "Gerät (2. Januar)"),
+            (Some("App"), Language::Ja, "App (1月2日)"),
+        ] {
+            assert_eq!(DeviceEntity::default_name_at(client, date, &lang), name);
+        }
+
+        // the user must be able to save it again, after changing just a part of it
+        let long = "ż".repeat(128);
+        for lang in Language::iter() {
+            for month in 1..=12 {
+                let date = NaiveDate::from_ymd_opt(2027, month, 28).unwrap();
+                for client in [None, Some(long.as_str())] {
+                    let name = DeviceEntity::default_name_at(client, date, &lang);
+                    assert!(RE_CLIENT_NAME.is_match(&name), "{name}");
+                }
+            }
+        }
     }
 }

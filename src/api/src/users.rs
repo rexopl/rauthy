@@ -22,11 +22,12 @@ use rauthy_data::entity::browser_id::BrowserId;
 use rauthy_data::entity::clients::Client;
 use rauthy_data::entity::clients_scim::ClientScim;
 use rauthy_data::entity::continuation_token::ContinuationToken;
-use rauthy_data::entity::devices::DeviceEntity;
+use rauthy_data::entity::devices::{DeviceAuthCode, DeviceEntity};
 use rauthy_data::entity::email_rate_limit::EmailRateLimit;
 use rauthy_data::entity::groups::Group;
 use rauthy_data::entity::issued_tokens::IssuedToken;
 use rauthy_data::entity::login_locations::LoginLocation;
+use rauthy_data::entity::magic_links::MagicLink;
 use rauthy_data::entity::mfa_mod_token::MfaModToken;
 use rauthy_data::entity::one_time_password::{
     self, OneTimePassword, OtpAdditionalData, OtpServiceReq,
@@ -742,6 +743,7 @@ pub async fn put_user_attr(
             .map(|c| c.name)
             .collect::<Vec<_>>();
         payload.values.retain(|v| allowed_keys.contains(&v.key));
+        principal.validate_session_not_ended().await?;
     }
     payload.validate()?;
 
@@ -908,7 +910,7 @@ pub async fn put_user_picture(
 
     content_len_limit(&req, RauthyConfig::get().vars.user_pictures.upload_limit_mb)?;
 
-    let resp = UserPicture::upload(user_id.clone(), payload).await?;
+    let resp = UserPicture::upload(user_id.clone(), payload, &principal).await?;
 
     let user = User::find(user_id).await?;
     task::spawn(async move {
@@ -1113,6 +1115,7 @@ pub async fn put_user_device_name(
     payload.validate()?;
 
     if let Some(name) = &payload.name {
+        principal.validate_session_not_ended().await?;
         DeviceEntity::update_name(&payload.device_id, &user_id, name).await?;
     }
 
@@ -1370,7 +1373,14 @@ async fn user_revoke_handle(
     // Someone else had access to this account, so devices are always included, no matter what
     // `access.token_revoke_device_tokens` is set to. The `UserRevoke` must only be deleted after all
     // of this succeeded, so the link can be used again if anything fails in between.
+    //
+    // The pending links come first. Without a session, they would be the only thing left.
+    // They are deleted again directly after the sessions, because until then, somebody else could
+    // still request a new one. This must not depend on anything that may fail later on.
+    MagicLink::delete_all_for_user(&revoke.user_id).await?;
     Session::invalidate_for_user(&revoke.user_id).await?;
+    MagicLink::delete_all_for_user(&revoke.user_id).await?;
+    DeviceAuthCode::revoke_approvals(&revoke.user_id).await?;
     RefreshToken::invalidate_for_user(&revoke.user_id).await?;
     RefreshTokenDevice::invalidate_all_for_user(&revoke.user_id).await?;
     IssuedToken::revoke_for_user(&revoke.user_id, true).await?;
@@ -1378,12 +1388,14 @@ async fn user_revoke_handle(
     logout::execute_backchannel_logout(None, Some(revoke.user_id.clone())).await?;
 
     let user = User::find(revoke.user_id).await?;
-    UserRevoke::delete(user.id).await?;
-
-    let location = ipgeo::get_location_from_db(bad_ip)?;
-    Event::user_login_revoke(&user.email, bad_ip, location)
+    let location = ipgeo::get_location_from_db(bad_ip).unwrap_or_else(|err| {
+        error!(?err, "Error looking up the location for a revoked login");
+        None
+    });
+    Event::user_login_revoke(&user.id, &user.email, bad_ip, location)
         .send()
         .await?;
+    UserRevoke::delete(user.id).await?;
 
     Ok(())
 }
@@ -1478,6 +1490,7 @@ pub async fn post_user_otp(
     let token = MfaModToken::find(&payload.mfa_mod_token_id).await?;
     let ip = real_ip_from_req(&req)?;
     token.validate(principal.user_id()?, ip)?;
+    principal.validate_session_not_ended().await?;
 
     // Prevents users from having multiple OTPs of the same kind, except for time-base OTPs.
     let mut otp = if payload.otp_kind.ne(&OtpKind::Time)
@@ -1542,6 +1555,7 @@ pub async fn put_user_otp(
 
     let mut otp = OneTimePassword::find_by_id_for_user(&payload.otp_id, &user_id).await?;
     otp.validate(&payload.otp_code).await?;
+    principal.validate_session_not_ended().await?;
     otp.activate().await?;
     Ok(HttpResponse::Ok().finish())
 }
@@ -1609,6 +1623,7 @@ pub async fn delete_user_otp(
             let token = MfaModToken::find(&token_id).await?;
             let ip = real_ip_from_req(&req)?;
             token.validate(principal.user_id()?, ip)?;
+            principal.validate_session_not_ended().await?;
             warn!(
                 "Otp delete request from user {} for otp {}",
                 user_id, payload.otp_id
@@ -2052,6 +2067,7 @@ pub async fn delete_webauthn(
         principal.is_user(&id)?;
         let token = MfaModToken::find(&token_id).await?;
         token.validate(principal.user_id()?, ip)?;
+        principal.validate_session_not_ended().await?;
         warn!("Passkey delete for user {} for key {}", id, name);
         None
     } else {
@@ -2179,6 +2195,7 @@ pub async fn post_webauthn_reg_finish(
         let id = id.into_inner();
         principal.is_user(&id)?;
 
+        principal.validate_session_not_ended().await?;
         webauthn::register::reg_finish(id, payload, false).await?;
 
         // The registration ceremony is a fresh proof of possession for this very session, and
@@ -2320,6 +2337,7 @@ pub async fn put_user_webid_data(
         )
     })?;
 
+    principal.validate_session_not_ended().await?;
     WebId::upsert(web_id).await?;
 
     Ok(HttpResponse::Ok().finish())
@@ -2628,7 +2646,7 @@ pub async fn put_user_self(
     let id = id.into_inner();
     principal.is_user(&id)?;
 
-    let (user, user_values, email_updated) = User::update_self_req(id, payload).await?;
+    let (user, user_values, email_updated) = User::update_self_req(id, payload, &principal).await?;
 
     let cloned = user.clone();
     task::spawn(async move {
@@ -2870,6 +2888,8 @@ pub async fn put_user_self_preferred_username(
                     "Group admins cannot overwrite an existing 'preferred_username'",
                 ));
             }
+        } else {
+            principal.validate_session_not_ended().await?;
         }
     }
 

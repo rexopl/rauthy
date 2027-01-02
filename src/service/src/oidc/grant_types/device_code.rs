@@ -7,6 +7,7 @@ use rauthy_data::entity::clients::Client;
 use rauthy_data::entity::clients_dyn::ClientDyn;
 use rauthy_data::entity::devices::{DeviceAuthCode, DeviceEntity};
 use rauthy_data::entity::users::User;
+use rauthy_data::entity::users_values::UserValues;
 use rauthy_data::events::event::Event;
 use rauthy_data::rauthy_config::RauthyConfig;
 use std::borrow::Cow;
@@ -165,6 +166,15 @@ pub async fn grant_type_device_code(peer_ip: IpAddr, payload: TokenRequest) -> H
             }
         };
 
+        // only needed for the day in the name, which is not worth failing for
+        let tz = UserValues::find(&user.id)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|values| values.tz);
+        let name =
+            DeviceEntity::default_name(client.name.as_deref(), now, &user.language, tz.as_deref());
+
         let id = new_store_id();
         let device = DeviceEntity {
             id: id.clone(),
@@ -174,10 +184,9 @@ pub async fn grant_type_device_code(peer_ip: IpAddr, payload: TokenRequest) -> H
             access_exp: access_exp.timestamp(),
             refresh_exp,
             peer_ip: peer_ip.to_string(),
-            // The very first name will just always be the id.
             // This is a better UX than asking for a custom name each time.
             // TODO add an optional `name` param to the initial device request?
-            name: id.clone(),
+            name,
         };
         if let Err(err) = device.insert().await {
             error!("{:?}", err);
@@ -209,7 +218,7 @@ pub async fn grant_type_device_code(peer_ip: IpAddr, payload: TokenRequest) -> H
             // resource indicators are not supported for the device flow yet
             None,
             AuthCodeFlow::No,
-            DeviceCodeFlow::Yes(id),
+            DeviceCodeFlow::Yes(id.clone()),
         )
         .await
         {
@@ -222,6 +231,22 @@ pub async fn grant_type_device_code(peer_ip: IpAddr, payload: TokenRequest) -> H
                 });
             }
         };
+
+        // The user may have revoked everything after the approval.
+        let revoked = DeviceAuthCode::is_approval_revoked(&user.id, code.verified_at).await;
+        if !matches!(revoked, Ok(false)) {
+            warn!(?revoked, "Device approval has been revoked in the meantime");
+            if let Err(err) = DeviceEntity::delete_refresh_tokens(&id).await {
+                error!(?err, "Deleting tokens of a revoked device");
+            }
+            if let Err(err) = DeviceEntity::invalidate(&id).await {
+                error!(?err, "Deleting a revoked device");
+            }
+            return HttpResponse::BadRequest().json(OAuth2ErrorResponse {
+                error: OAuth2ErrorTypeResponse::AccessDenied,
+                error_description: Some(Cow::from("the approval has been revoked")),
+            });
+        }
 
         if RauthyConfig::get().vars.events.generate_token_issued
             && let Err(err) = Event::token_issued("device_code", &client.id, Some(&user.email))
